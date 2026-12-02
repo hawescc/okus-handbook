@@ -102,7 +102,6 @@ public sealed class OkusHandbookSystem : ModSystem
         cmd.BeginSubCommand("detail").WithDescription("Show main-thread detail timings and index status").HandleWith(_ =>
         {
             string report = $"{DetailProfile?.Stats() ?? "detail timings unavailable"}\n" +
-                $"{Detail?.Stats() ?? "detail indexing off"}\n{DetailLoading?.Stats() ?? "staged details off"}";
                 $"{Detail?.Stats() ?? "detail indexing off"}\n{DetailLoading?.Stats() ?? "staged details off"}\n" +
                 $"{Progressive?.Stats() ?? "progressive compose off"}";
             Api.Logger.Notification($"[Okus Handbook] {report}");
