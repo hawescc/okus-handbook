@@ -73,6 +73,8 @@ internal sealed class OkusProgressive(OkusHandbookSystem mod)
                 nameof(ComposePrefix), nameof(ComposePostfix), nameof(ComposeFinalizer))
             && system.Patch(RichType, nameof(GuiElementRichtext.ComposeElements), [typeof(Context), typeof(ImageSurface)],
                 hooks, nameof(RichPrefix))
+            && system.Patch(RichType, nameof(GuiElementRichtext.RenderInteractiveElements), [typeof(float)], hooks,
+                nameof(RenderPrefix))
             && system.Patch(DialogType, nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)], hooks,
                 postfix: nameof(Rendered))
             && system.Patch(DialogType, nameof(GuiDialogHandbook.OnGuiClosed), [], hooks,
@@ -125,6 +127,9 @@ internal sealed class OkusProgressive(OkusHandbookSystem mod)
             return true;
         }
     }
+
+    private static bool RenderPrefix(GuiElementRichtext __instance) =>
+        !(__instance.HalfComposed && __instance.richtTextTexture?.TextureId is null or 0);
 
     private static void Rendered(GuiDialogHandbook __instance) => Owner?.Progress();
     private static void DialogClosed() => Owner?.CancelAll();

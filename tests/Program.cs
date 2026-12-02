@@ -173,8 +173,10 @@ static class Program
                 AccessTools.DeclaredMethod(progressiveType, "Install").Invoke(progressive, null);
                 var composer = AccessTools.DeclaredMethod(typeof(GuiComposer), "Compose", [typeof(bool)]);
                 var richCompose = AccessTools.DeclaredMethod(typeof(GuiElementRichtext), "ComposeElements");
+                var richRender = AccessTools.DeclaredMethod(typeof(GuiElementRichtext), "RenderInteractiveElements");
                 if (!Harmony.GetPatchInfo(composer).Owners.Contains("okushandbook") ||
-                    !Harmony.GetPatchInfo(richCompose).Owners.Contains("okushandbook"))
+                    !Harmony.GetPatchInfo(richCompose).Owners.Contains("okushandbook") ||
+                    !Harmony.GetPatchInfo(richRender).Owners.Contains("okushandbook"))
                     throw new Exception("The progressive compose hooks did not attach to the installed composer.");
                 Console.WriteLine("PASS progressive compose hooks attach without replacing the composer");
             }
