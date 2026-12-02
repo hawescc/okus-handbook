@@ -7,9 +7,9 @@ using Vintagestory.API.Common;
 using Vintagestory.API.Config;
 using Vintagestory.GameContent;
 
-namespace HandbookPerf;
+namespace OkusHandbook;
 
-internal sealed class HandbookFilter(HandbookPerfSystem mod)
+internal sealed class OkusFilter(OkusHandbookSystem mod)
 {
     private static readonly MethodInfo Target = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes);
     private static readonly MethodInfo RegexFactory = AccessTools.DeclaredMethod(typeof(GuiDialog), nameof(GuiDialog.RegexFromSearchText), [typeof(string), typeof(bool)]);
@@ -50,27 +50,27 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
     public void Install()
     {
         var type = typeof(GuiDialogHandbook);
-        RuntimeHelpers.RunClassConstructor(typeof(HandbookFilter).TypeHandle);
-        bool reload = mod.Patch(type, "loadEntries", Type.EmptyTypes, typeof(HandbookFilter), nameof(ReloadPrefix));
-        bool dispose = mod.Patch(type, nameof(GuiDialogHandbook.Dispose), Type.EmptyTypes, typeof(HandbookFilter), nameof(DisposePrefix));
-        bool recover = mod.Patch(type, nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)], typeof(HandbookFilter), nameof(RenderPrefix));
-        if (reload && dispose && recover) mod.Patch(type, nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes, typeof(HandbookFilter), nameof(FilterPrefix), priority: Priority.First);
+        RuntimeHelpers.RunClassConstructor(typeof(OkusFilter).TypeHandle);
+        bool reload = mod.Patch(type, "loadEntries", Type.EmptyTypes, typeof(OkusFilter), nameof(ReloadPrefix));
+        bool dispose = mod.Patch(type, nameof(GuiDialogHandbook.Dispose), Type.EmptyTypes, typeof(OkusFilter), nameof(DisposePrefix));
+        bool recover = mod.Patch(type, nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)], typeof(OkusFilter), nameof(RenderPrefix));
+        if (reload && dispose && recover) mod.Patch(type, nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes, typeof(OkusFilter), nameof(FilterPrefix), priority: Priority.First);
     }
 
     private static bool FilterPrefix(GuiDialogHandbook __instance) =>
-        HandbookPerfSystem.Current?.Filter?.Request(__instance) ?? true;
+        OkusHandbookSystem.Current?.Filter?.Request(__instance) ?? true;
 
     private static void ReloadPrefix(GuiDialogHandbook __instance) =>
-        HandbookPerfSystem.Current?.Filter?.Invalidate(__instance, disposing: false);
+        OkusHandbookSystem.Current?.Filter?.Invalidate(__instance, disposing: false);
 
     private static void DisposePrefix(GuiDialogHandbook __instance) =>
-        HandbookPerfSystem.Current?.Filter?.Invalidate(__instance, disposing: true);
+        OkusHandbookSystem.Current?.Filter?.Invalidate(__instance, disposing: true);
 
     private static void RenderPrefix(GuiDialogHandbook __instance)
     {
-        var filter = HandbookPerfSystem.Current?.Filter;
+        var filter = OkusHandbookSystem.Current?.Filter;
         if (filter != null && Volatile.Read(ref filter.dispatchFailed) != 0 && RenderTarget != null
-            && !HandbookPerfSystem.HasForeignPatches(RenderTarget)
+            && !OkusHandbookSystem.HasForeignPatches(RenderTarget)
             && filter.states.TryGetValue(__instance, out var state) && Volatile.Read(ref state.DispatchError) != null)
             __instance.FilterItems();
     }
@@ -82,11 +82,7 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         state.Pending = false;
         state.Source = null;
         state.Disposed |= disposing;
-        if (!disposing)
-        {
-            ResetArl();
-            mod.Drops?.ClearDetails();
-        }
+        if (!disposing) ResetArl();
     }
 
     public void LeaveWorld()
@@ -108,12 +104,12 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
     private bool UseVanilla()
     {
         if (Target == null || RegexFactory == null || MatchCount == null
-            || HandbookPerfSystem.HasForeignPatches(RegexFactory) || HandbookPerfSystem.HasForeignPatches(MatchCount))
+            || OkusHandbookSystem.HasForeignPatches(RegexFactory) || OkusHandbookSystem.HasForeignPatches(MatchCount))
         {
             arlActive = false;
             return true;
         }
-        if (!HandbookPerfSystem.HasForeignPatches(Target))
+        if (!OkusHandbookSystem.HasForeignPatches(Target))
         {
             arlActive = false;
             return false;
@@ -147,16 +143,16 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         bool sawArl = false;
         foreach (var patch in info.Prefixes)
         {
-            if (patch.owner == HandbookPerfSystem.Id) continue;
+            if (patch.owner == OkusHandbookSystem.Id) continue;
             if (patch.PatchMethod is not { } method || !IsArlFilterPatch(method)) return false;
             sawArl = true;
         }
         foreach (var patch in info.Postfixes)
-            if (patch.owner != HandbookPerfSystem.Id) return false;
+            if (patch.owner != OkusHandbookSystem.Id) return false;
         foreach (var patch in info.Transpilers)
-            if (patch.owner != HandbookPerfSystem.Id) return false;
+            if (patch.owner != OkusHandbookSystem.Id) return false;
         foreach (var patch in info.Finalizers)
-            if (patch.owner != HandbookPerfSystem.Id) return false;
+            if (patch.owner != OkusHandbookSystem.Id) return false;
         return sawArl;
     }
 
@@ -272,7 +268,7 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
             if (epoch != Volatile.Read(ref worldEpoch)) return;
             try
             {
-                mod.Api.Event.EnqueueMainThreadTask(() => Complete(dialog, state, generation, epoch, rawSearch, category, elapsed, error), "handbookperf-filter");
+                mod.Api.Event.EnqueueMainThreadTask(() => Complete(dialog, state, generation, epoch, rawSearch, category, elapsed, error), "okushandbook-filter");
             }
             catch (Exception ex)
             {
@@ -316,7 +312,7 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
             && type != typeof(GuiHandbookCommandPage) && type != typeof(GuiHandbookMealRecipePage)) return true;
         return Patched(nameof(GuiHandbookPage.GetPageText)) || Patched("get_CategoryCode") || Patched("get_IsDuplicate") || Patched("get_SearchWeightOffset");
 
-        bool Patched(string name) => AccessTools.Method(type, name, Type.EmptyTypes) is { } method && HandbookPerfSystem.HasForeignPatches(method);
+        bool Patched(string name) => AccessTools.Method(type, name, Type.EmptyTypes) is { } method && OkusHandbookSystem.HasForeignPatches(method);
     }
 
     private Entry CaptureEntry(GuiHandbookPage page, string? category, bool live)
@@ -378,7 +374,7 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         state.Running = false;
         bool pending = state.Pending;
         state.Pending = false;
-        if (state.Disposed || epoch != Volatile.Read(ref worldEpoch) || HandbookPerfSystem.Current != mod) return;
+        if (state.Disposed || epoch != Volatile.Read(ref worldEpoch) || OkusHandbookSystem.Current != mod) return;
         workerTicks += elapsed;
         if (error != null) Disable(state, error);
         if (pending)

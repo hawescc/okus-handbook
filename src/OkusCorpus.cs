@@ -6,9 +6,9 @@ using Vintagestory.API.Datastructures;
 using Vintagestory.API.Util;
 using Vintagestory.GameContent;
 
-namespace HandbookPerf;
+namespace OkusHandbook;
 
-internal sealed class StaticCorpus(HandbookPerfSystem mod)
+internal sealed class OkusCorpus(OkusHandbookSystem mod)
 {
     private const int Schema = 1;
     private const int MaxEntries = 512;
@@ -24,11 +24,11 @@ internal sealed class StaticCorpus(HandbookPerfSystem mod)
     private sealed record FileData(string Fingerprint, Dictionary<string, Guide> Guides);
 
     public void Install() => mod.Patch(typeof(GuiDialogSurvivalHandbook), "initCustomPages", Type.EmptyTypes,
-        typeof(StaticCorpus), postfix: nameof(OnGuidesLoaded));
+        typeof(OkusCorpus), postfix: nameof(OnGuidesLoaded));
 
     private static void OnGuidesLoaded()
     {
-        var mod = HandbookPerfSystem.Current;
+        var mod = OkusHandbookSystem.Current;
         if (mod?.OnMainThread == true) mod.Corpus?.Load();
     }
 
@@ -48,7 +48,7 @@ internal sealed class StaticCorpus(HandbookPerfSystem mod)
             string translated = Path.Combine(assets, "game", "lang", locale + ".json");
             string fingerprint = Fingerprint(locale, files, en, translated);
             loadedLocale = locale;
-            path ??= Path.Combine(mod.Api.GetOrCreateDataPath("ModData/HandbookPerf"), "guide-corpus.json");
+            path ??= Path.Combine(mod.Api.GetOrCreateDataPath("ModData/OkusHandbook"), "guide-corpus.json");
             guides = Read(fingerprint);
             if (guides != null)
             {
@@ -181,7 +181,7 @@ internal sealed class StaticCorpus(HandbookPerfSystem mod)
         if (disabled) return;
         try
         {
-            path ??= Path.Combine(mod.Api.GetOrCreateDataPath("ModData/HandbookPerf"), "guide-corpus.json");
+            path ??= Path.Combine(mod.Api.GetOrCreateDataPath("ModData/OkusHandbook"), "guide-corpus.json");
             File.Delete(path);
         }
         catch (Exception ex) { Disable(ex); }

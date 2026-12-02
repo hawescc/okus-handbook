@@ -4,9 +4,9 @@ using Vintagestory.API.Client;
 using Vintagestory.API.Common;
 using Vintagestory.API.Config;
 
-namespace HandbookPerf;
+namespace OkusHandbook;
 
-public sealed class HandbookPerfConfig
+public sealed class OkusHandbookConfig
 {
     public bool AsyncFiltering { get; set; } = true;
     public bool BatchFiltering { get; set; } = true;
@@ -16,17 +16,18 @@ public sealed class HandbookPerfConfig
     public bool DebugLogging { get; set; } = false;
 }
 
-public sealed class HandbookPerfSystem : ModSystem
+public sealed class OkusHandbookSystem : ModSystem
 {
-    internal const string Id = "handbookperf";
+    internal const string Id = "okushandbook";
+    private const string CommandName = "okus";
     private const string ConfigFile = Id + ".json";
     private readonly Harmony harmony = new(Id);
-    internal static HandbookPerfSystem? Current { get; private set; }
+    internal static OkusHandbookSystem? Current { get; private set; }
     internal ICoreClientAPI Api { get; private set; } = null!;
-    internal HandbookPerfConfig Config { get; private set; } = new();
-    internal HandbookFilter? Filter { get; private set; }
-    internal StaticCorpus? Corpus { get; private set; }
-    internal HandbookDrops? Drops { get; private set; }
+    internal OkusHandbookConfig Config { get; private set; } = new();
+    internal OkusFilter? Filter { get; private set; }
+    internal OkusCorpus? Corpus { get; private set; }
+    internal OkusDrops? Drops { get; private set; }
     internal bool OnMainThread => Environment.CurrentManagedThreadId == RuntimeEnv.MainThreadId;
 
     public override bool ShouldLoad(EnumAppSide forSide) => forSide == EnumAppSide.Client;
@@ -47,7 +48,7 @@ public sealed class HandbookPerfSystem : ModSystem
     {
         try
         {
-            var config = Api.LoadModConfig<HandbookPerfConfig>(ConfigFile);
+            var config = Api.LoadModConfig<OkusHandbookConfig>(ConfigFile);
             if (config == null) Api.StoreModConfig(Config, ConfigFile);
             else Config = config;
         }
@@ -60,13 +61,13 @@ public sealed class HandbookPerfSystem : ModSystem
 
     private void RegisterCommand()
     {
-        var cmd = Api.ChatCommands.Create(Id).WithDescription("Handbook Perf timings and cache statistics")
+        var cmd = Api.ChatCommands.Create(CommandName).WithDescription("Okus Handbook timings and cache statistics")
             .HandleWith(_ => TextCommandResult.Success($"{Filter?.Stats() ?? "async filtering off"}; {Corpus?.Stats() ?? "persistent cache off"}; {Drops?.Stats() ?? "reverse lookups off"}"));
-        cmd.BeginSubCommand("reset").WithDescription("Clear Handbook Perf caches").HandleWith(_ =>
+        cmd.BeginSubCommand("reset").WithDescription("Clear Okus Handbook caches").HandleWith(_ =>
         {
             Corpus?.Reset();
             Drops?.Reset();
-            return TextCommandResult.Success("Handbook Perf caches cleared.");
+            return TextCommandResult.Success("Okus Handbook caches cleared.");
         }).EndSubCommand();
         cmd.BeginSubCommand("rebuild-cache").WithDescription("Rebuild the static cache and refresh session indexes on next use").HandleWith(_ =>
         {
@@ -131,10 +132,10 @@ public sealed class HandbookPerfSystem : ModSystem
 
     internal void Debug(string message)
     {
-        if (Config.DebugLogging) Api.Logger.Notification($"[Handbook Perf] {message}");
+        if (Config.DebugLogging) Api.Logger.Notification($"[Okus Handbook] {message}");
     }
 
-    internal void Warn(string message, Exception error) => Api.Logger.Warning($"[Handbook Perf] {message}: {(Config.DebugLogging ? error.ToString() : error.Message)}");
+    internal void Warn(string message, Exception error) => Api.Logger.Warning($"[Okus Handbook] {message}: {(Config.DebugLogging ? error.ToString() : error.Message)}");
 
     public override void Dispose()
     {

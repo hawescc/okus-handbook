@@ -1,18 +1,18 @@
-# Handbook Perf
+# Okus Handbook
 
-Client-only mod for Vintage Story **1.22.7**. Drop `dist/handbookperf_1.0.0.zip` into `Mods`; no server install.
+Client-only mod for Vintage Story **1.22.7**. Drop `dist/okushandbook_1.0.0.zip` into `Mods`; no server install.
 
 ## What it does
 
 - Runs handbook search matching and sorting off the client thread, in configurable batches.
 - Reuses the page snapshot across searches; only the latest request may update the list.
 - Caches shipped guide text across sessions, with live-text validation.
-- Narrows harvest candidates, caches plain block drops, and reuses opened item-page results for detail pages.
-- Adds `.handbookperf` stats, benchmark, reset, and rebuild-cache commands.
+- Narrows harvest candidates and caches plain block drops for detail pages.
+- Adds `.okus` stats, benchmark, reset, and rebuild-cache commands.
 
 ## Config
 
-`<game data>/ModConfig/handbookperf.json`:
+`<game data>/ModConfig/okushandbook.json`:
 
 ```json
 {

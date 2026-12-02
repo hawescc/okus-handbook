@@ -4,11 +4,11 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>HandbookPerf.Tests</AssemblyName>
+    <AssemblyName>OkusHandbook.Tests</AssemblyName>
     <VintageStoryPath Condition="'$(VintageStoryPath)' == ''">$(APPDATA)/RiftLauncherGameVersions/1.22.7-optimum</VintageStoryPath>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../HandbookPerf.csproj" />
+    <ProjectReference Include="../OkusHandbook.csproj" />
     <Reference Include="VintagestoryAPI" HintPath="$(VintageStoryPath)/VintagestoryAPI.dll" Private="false" />
     <Reference Include="0Harmony" HintPath="$(VintageStoryPath)/Lib/0Harmony.dll" Private="false" />
     <Reference Include="VSSurvivalMod" HintPath="$(VintageStoryPath)/Mods/VSSurvivalMod.dll" Private="false" />

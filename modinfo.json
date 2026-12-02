@@ -1,7 +1,7 @@
 {
   "type": "code",
-  "modid": "handbookperf",
-  "name": "Handbook Perf",
+  "modid": "okushandbook",
+  "name": "Okus Handbook",
   "description": "Moves handbook search off the game thread and speeds up safe handbook lookups.",
   "version": "1.0.0",
   "side": "client",

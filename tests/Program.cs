@@ -31,10 +31,10 @@ static class Program
     {
         try
         {
-            var mod = typeof(HandbookPerf.HandbookPerfSystem).Assembly;
-            Type corpusType = mod.GetType("HandbookPerf.StaticCorpus", true)!;
+            var mod = typeof(OkusHandbook.OkusHandbookSystem).Assembly;
+            Type corpusType = mod.GetType("OkusHandbook.OkusCorpus", true)!;
             Type guideType = corpusType.GetNestedType("Guide", BindingFlags.NonPublic)!;
-            var system = new HandbookPerf.HandbookPerfSystem();
+            var system = new OkusHandbook.OkusHandbookSystem();
             object corpus = Activator.CreateInstance(corpusType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
                 null, new object[] { system }, null)!;
 
@@ -64,11 +64,11 @@ static class Program
 
             Console.WriteLine("PASS same-code guide text modification stays live; matching cached text is reused");
 
-            MethodInfo hasForeign = typeof(HandbookPerf.HandbookPerfSystem).GetMethod("HasForeignPatches",
+            MethodInfo hasForeign = typeof(OkusHandbook.OkusHandbookSystem).GetMethod("HasForeignPatches",
                 BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
             MethodInfo dummy = typeof(Program).GetMethod(nameof(Dummy), BindingFlags.Static | BindingFlags.NonPublic)!;
             MethodInfo prefix = typeof(Program).GetMethod(nameof(DummyPrefix), BindingFlags.Static | BindingFlags.NonPublic)!;
-            new Harmony("handbookperf").Patch(dummy, new HarmonyMethod(prefix));
+            new Harmony("okushandbook").Patch(dummy, new HarmonyMethod(prefix));
             if ((bool)hasForeign.Invoke(null, new object[] { dummy })!)
                 throw new Exception("own Harmony patch was treated as foreign");
             new Harmony("otherhandbookmod").Patch(dummy, new HarmonyMethod(prefix));
@@ -76,9 +76,9 @@ static class Program
                 throw new Exception("foreign Harmony patch was not detected");
             Console.WriteLine("PASS foreign Harmony patch is detected; own patch is not");
 
-            Type filterType = mod.GetType("HandbookPerf.HandbookFilter", true)!;
+            Type filterType = mod.GetType("OkusHandbook.OkusFilter", true)!;
             object filter = Activator.CreateInstance(filterType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-                null, new object[] { new HandbookPerf.HandbookPerfSystem() }, null)!;
+                null, new object[] { new OkusHandbook.OkusHandbookSystem() }, null)!;
             foreach (string field in new[] { "arlInitialized", "arlActive", "arlLogged" })
                 filterType.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(filter, true);
             filterType.GetMethod("LeaveWorld", BindingFlags.Instance | BindingFlags.Public)!.Invoke(filter, null);
