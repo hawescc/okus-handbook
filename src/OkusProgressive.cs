@@ -157,9 +157,9 @@ internal sealed class OkusProgressive(OkusHandbookSystem mod)
                     continue;
                 }
 
-                pending.RemoveAt(index);
                 state.End();
                 state.Element.genTexture();
+                pending.RemoveAt(index);
                 completed++;
             }
             catch (Exception ex)
