@@ -82,7 +82,11 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         state.Pending = false;
         state.Source = null;
         state.Disposed |= disposing;
-        if (!disposing) ResetArl();
+        if (!disposing)
+        {
+            ResetArl();
+            mod.Drops?.ClearDetails();
+        }
     }
 
     public void LeaveWorld()

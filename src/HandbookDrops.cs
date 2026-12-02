@@ -12,12 +12,14 @@ namespace HandbookPerf;
 internal sealed class HandbookDrops(HandbookPerfSystem mod)
 {
     private const int MaxDrops = 8192;
+    private const int MaxDetails = 128;
     private const int MaxStacks = 65536;
     private const int MaxLinks = 65536;
     private static readonly Type[] InfoArgs = [typeof(ItemSlot), typeof(ICoreClientAPI), typeof(ItemStack[]), typeof(ActionConsumable<string>)];
     private static readonly Type[] HarvestArgs = [typeof(ICoreClientAPI), typeof(ItemStack[]), typeof(ActionConsumable<string>), typeof(ItemStack), typeof(List<RichTextComponentBase>), typeof(float), typeof(List<ItemStack>)];
     private static readonly Type[] DropsArgs = [typeof(ItemStack), typeof(IPlayer)];
     private static readonly Type[] EqualsArgs = [typeof(ItemStack), typeof(ItemStack), typeof(string[])];
+    private static readonly Type[] PageTextArgs = [typeof(ICoreClientAPI), typeof(ItemStack[]), typeof(ActionConsumable<string>)];
     private static readonly MethodInfo DropMethod = AccessTools.DeclaredMethod(typeof(Block), nameof(Block.GetDropsForHandbook), DropsArgs);
     private static readonly MethodInfo HarvestMethod = AccessTools.DeclaredMethod(typeof(CollectibleBehaviorHandbookTextAndExtraInfo), "addObtainedThroughInfo", HarvestArgs);
     private static readonly MethodInfo InfoMethod = AccessTools.DeclaredMethod(typeof(CollectibleBehaviorHandbookTextAndExtraInfo), nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo), InfoArgs);
@@ -25,18 +27,23 @@ internal sealed class HandbookDrops(HandbookPerfSystem mod)
     private static readonly MethodInfo CollectibleEquals = AccessTools.DeclaredMethod(typeof(CollectibleObject), nameof(CollectibleObject.Equals), EqualsArgs);
     private static readonly MethodInfo BehaviorLookup = AccessTools.DeclaredMethod(typeof(CollectibleObject), "GetBehavior", [typeof(CollectibleBehavior[]), typeof(Type), typeof(bool)]);
     private static readonly MethodInfo HasBehavior = AccessTools.DeclaredMethod(typeof(Block), nameof(Block.HasBehavior), [typeof(string), typeof(IClassRegistryAPI)]);
+    private static readonly MethodInfo ItemPageText = AccessTools.DeclaredMethod(typeof(GuiHandbookItemStackPage), "GetPageText", PageTextArgs);
+    private static readonly MethodInfo GroupedPageText = AccessTools.DeclaredMethod(typeof(GuiHandbookGroupedItemstackPage), "GetPageText", PageTextArgs);
     [ThreadStatic] private static int scanDepth;
 
     private sealed record HarvestIndex(Dictionary<(EnumItemClass, int), List<int>> ByDrop, List<int> Uncertain, ItemStack[] DefaultCandidates);
     private readonly HandbookPerfSystem system = mod;
     private readonly record struct Drops(ITreeAttribute Attributes, BlockDropItemStack[] Values);
     private readonly Dictionary<ItemStack, Drops> drops = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<GuiHandbookItemStackPage, Detail> details = new(ReferenceEqualityComparer.Instance);
+    private readonly Queue<GuiHandbookItemStackPage> detailOrder = new();
+    private readonly record struct Detail(ItemStack Stack, ItemStack[] AllStacks, IWorldAccessor World, IPlayer? Player, RichTextComponentBase[] Result);
     private ItemStack[]? indexed;
     private HarvestIndex? harvest;
     private IWorldAccessor? world;
     private IPlayer? player;
-    private bool harvestFailed, dropsFailed;
-    private long harvestQueries, harvestPruned, dropHits, dropMisses;
+    private bool harvestFailed, dropsFailed, detailsFailed;
+    private long harvestQueries, harvestPruned, dropHits, dropMisses, detailHits, detailMisses;
 
     public void Install()
     {
@@ -45,6 +52,8 @@ internal sealed class HandbookDrops(HandbookPerfSystem mod)
         system.Patch(behavior, "addObtainedThroughInfo", HarvestArgs, hooks, nameof(HarvestPrefix));
         if (system.Patch(behavior, nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo), InfoArgs, hooks, nameof(ScanPrefix), finalizer: nameof(ScanFinalizer)))
             system.Patch(typeof(Block), nameof(Block.GetDropsForHandbook), DropsArgs, hooks, nameof(DropsPrefix), nameof(DropsPostfix));
+        system.Patch(typeof(GuiHandbookItemStackPage), "GetPageText", PageTextArgs, hooks, nameof(DetailPrefix), nameof(DetailPostfix));
+        system.Patch(typeof(GuiHandbookGroupedItemstackPage), "GetPageText", PageTextArgs, hooks, nameof(DetailPrefix), nameof(DetailPostfix));
     }
 
     private static void HarvestPrefix(ICoreClientAPI capi, ref ItemStack[] allStacks, ItemStack stack)
@@ -74,6 +83,67 @@ internal sealed class HandbookDrops(HandbookPerfSystem mod)
             owner.harvestFailed = true;
             owner.system.Warn("harvest index disabled; using vanilla", ex);
         }
+    }
+
+
+    private static bool DetailPrefix(GuiHandbookItemStackPage __instance, ICoreClientAPI capi, ItemStack[] allStacks,
+        ActionConsumable<string> openDetailPageFor, ref RichTextComponentBase[] __result)
+    {
+        var owner = HandbookPerfSystem.Current?.Drops;
+        if (owner == null || !owner.system.OnMainThread || owner.detailsFailed) return true;
+        try
+        {
+            if (ItemPageText == null || GroupedPageText == null
+                || HandbookPerfSystem.HasForeignPatches(ItemPageText) || HandbookPerfSystem.HasForeignPatches(GroupedPageText)
+                || __instance.Stack == null) return true;
+            if (owner.details.TryGetValue(__instance, out var detail)
+                && ReferenceEquals(detail.Stack, __instance.Stack) && ReferenceEquals(detail.AllStacks, allStacks)
+                && ReferenceEquals(detail.World, capi.World) && ReferenceEquals(detail.Player, capi.World.Player))
+            {
+                owner.detailHits++;
+                __result = detail.Result;
+                return false;
+            }
+            owner.detailMisses++;
+        }
+        catch (Exception ex) { owner.DisableDetails(ex); }
+        return true;
+    }
+
+    private static void DetailPostfix(GuiHandbookItemStackPage __instance, ICoreClientAPI capi, ItemStack[] allStacks,
+        ActionConsumable<string> openDetailPageFor, RichTextComponentBase[] __result)
+    {
+        var owner = HandbookPerfSystem.Current?.Drops;
+        if (owner == null || owner.detailsFailed || __result == null || __instance.Stack == null) return;
+        try
+        {
+            if (owner.details.TryGetValue(__instance, out _))
+            {
+                owner.details[__instance] = new Detail(__instance.Stack, allStacks, capi.World, capi.World.Player, __result);
+                return;
+            }
+            while (owner.details.Count >= MaxDetails && owner.detailOrder.Count > 0)
+                owner.details.Remove(owner.detailOrder.Dequeue());
+            owner.details[__instance] = new Detail(__instance.Stack, allStacks, capi.World, capi.World.Player, __result);
+            owner.detailOrder.Enqueue(__instance);
+        }
+        catch (Exception ex) { owner.DisableDetails(ex); }
+    }
+
+    private void DisableDetails(Exception ex)
+    {
+        detailsFailed = true;
+        details.Clear();
+        detailOrder.Clear();
+        system.Warn("detail-page cache disabled; using vanilla", ex);
+    }
+
+    public void ClearDetails()
+    {
+        details.Clear();
+        detailOrder.Clear();
+        detailsFailed = false;
+        detailHits = detailMisses = 0;
     }
 
     private static bool IsHandbookSnapshot(ICoreClientAPI capi, ItemStack[] stacks) =>
@@ -256,9 +326,11 @@ internal sealed class HandbookDrops(HandbookPerfSystem mod)
         world = null;
         player = null;
         drops.Clear();
+        ClearDetails();
         harvestQueries = harvestPruned = dropHits = dropMisses = 0;
     }
 
     public string Stats() => $"harvest: {harvest?.ByDrop.Count ?? 0} keys, {harvestQueries:N0} queries, {harvestPruned:N0} scan candidates skipped; " +
-        $"block drops: {drops.Count} entries, {dropHits:N0}/{dropHits + dropMisses:N0} hits ({(dropHits + dropMisses == 0 ? 0 : (double)dropHits / (dropHits + dropMisses)):P0})";
+        $"block drops: {drops.Count} entries, {dropHits:N0}/{dropHits + dropMisses:N0} hits ({(dropHits + dropMisses == 0 ? 0 : (double)dropHits / (dropHits + dropMisses)):P0}); " +
+        $"detail pages: {details.Count} entries, {detailHits:N0}/{detailHits + detailMisses:N0} hits ({(detailHits + detailMisses == 0 ? 0 : (double)detailHits / (detailHits + detailMisses)):P0})";
 }
