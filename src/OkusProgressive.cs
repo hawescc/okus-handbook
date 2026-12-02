@@ -11,6 +11,7 @@ namespace OkusHandbook;
 // its large rich-text element in small component batches across rendered frames.
 internal sealed class OkusProgressive(OkusHandbookSystem mod)
 {
+    private const double FrameBudgetMs = 2.5;
     private readonly OkusHandbookSystem system = mod;
     private static readonly Type ComposerType = typeof(GuiComposer);
     private static readonly Type RichType = typeof(GuiElementRichtext);
@@ -150,18 +151,16 @@ internal sealed class OkusProgressive(OkusHandbookSystem mod)
                 {
                     state.Element.Components[state.Position].ComposeElements(state.Context, state.Surface);
                     state.Position++;
+                    if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= FrameBudgetMs)
+                    {
+                        if (state.Position >= state.Total) Complete(index, state);
+                        else index++;
+                        return;
+                    }
                 }
 
-                if (state.Position < state.Total)
-                {
-                    index++;
-                    continue;
-                }
-
-                state.End();
-                state.Element.genTexture();
-                pending.RemoveAt(index);
-                completed++;
+                if (state.Position < state.Total) index++;
+                else Complete(index, state);
             }
             catch (Exception ex)
             {
@@ -172,8 +171,16 @@ internal sealed class OkusProgressive(OkusHandbookSystem mod)
                 try { state.Element.Compose(); } catch { }
             }
 
-            if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 2.5) return;
+            if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= FrameBudgetMs) return;
         }
+    }
+
+    private void Complete(int index, Pending state)
+    {
+        state.End();
+        state.Element.genTexture();
+        pending.RemoveAt(index);
+        completed++;
     }
 
     internal void CancelAll()
