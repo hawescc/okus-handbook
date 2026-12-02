@@ -77,6 +77,14 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 3. Run `.okus detail` for method timings, staged page counts, worker-resolved grid matches, and peak time for each section, the report also appears in the client log
 4. For a vanilla detail baseline, restart with `"AsyncDetailGeneration": false`, `"ReverseIndexing": false`, and OptiTime handbook optimizations disabled, repeat in the same world with the same items
 
+If `compose GUI` is the peak, the remaining cost is the final main-thread Cairo layout and texture upload.
+
+## Limits
+
+- Final detail-page GUI composition stays on the client thread
+- Moving Cairo layout or texture upload to a worker is not safe and is not attempted
+- One large rich-text page can still stutter once when it is finally composed
+
 ## Build
 
 `dotnet build -c Release`
