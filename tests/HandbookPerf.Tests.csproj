@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="../HandbookPerf.csproj" />
     <Reference Include="VintagestoryAPI" HintPath="$(VintageStoryPath)/VintagestoryAPI.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(VintageStoryPath)/Lib/0Harmony.dll" Private="false" />
     <Reference Include="VSSurvivalMod" HintPath="$(VintageStoryPath)/Mods/VSSurvivalMod.dll" Private="false" />
   </ItemGroup>
 </Project>

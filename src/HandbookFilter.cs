@@ -13,6 +13,7 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
     private static readonly MethodInfo Target = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes);
     private static readonly MethodInfo RegexFactory = AccessTools.DeclaredMethod(typeof(GuiDialog), nameof(GuiDialog.RegexFromSearchText), [typeof(string), typeof(bool)]);
     private static readonly MethodInfo MatchCount = AccessTools.DeclaredMethod(typeof(GuiDialog), nameof(GuiDialog.CountMatches), [typeof(string), typeof(System.Text.RegularExpressions.Regex)]);
+    private static readonly MethodInfo RenderTarget = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)]);
     private static readonly AccessTools.FieldRef<GuiDialogHandbook, List<GuiHandbookPage>> Pages = Field<List<GuiHandbookPage>>("allHandbookPages");
     private static readonly AccessTools.FieldRef<GuiDialogHandbook, List<IFlatListItem>> Shown = Field<List<IFlatListItem>>("shownHandbookPages");
     private static readonly AccessTools.FieldRef<GuiDialogHandbook, bool> Loading = Field<bool>("loadingPagesAsync");
@@ -65,7 +66,8 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
     private static void RenderPrefix(GuiDialogHandbook __instance)
     {
         var filter = HandbookPerfSystem.Current?.Filter;
-        if (filter != null && Volatile.Read(ref filter.dispatchFailed) != 0
+        if (filter != null && Volatile.Read(ref filter.dispatchFailed) != 0 && RenderTarget != null
+            && !HandbookPerfSystem.HasForeignPatches(RenderTarget)
             && filter.states.TryGetValue(__instance, out var state) && Volatile.Read(ref state.DispatchError) != null)
             __instance.FilterItems();
     }

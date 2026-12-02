@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using HarmonyLib;
 using Vintagestory.API.Client;
 using Vintagestory.API.Config;
 using Vintagestory.GameContent;
@@ -22,6 +23,9 @@ static class Program
             return null;
         };
     }
+
+    static void Dummy() { }
+    static bool DummyPrefix() => true;
 
     static int Main()
     {
@@ -59,6 +63,18 @@ static class Program
                 throw new Exception($"cache rejected matching text, got '{same.Text}'");
 
             Console.WriteLine("PASS same-code guide text modification stays live; matching cached text is reused");
+
+            MethodInfo hasForeign = typeof(HandbookPerf.HandbookPerfSystem).GetMethod("HasForeignPatches",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            MethodInfo dummy = typeof(Program).GetMethod(nameof(Dummy), BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo prefix = typeof(Program).GetMethod(nameof(DummyPrefix), BindingFlags.Static | BindingFlags.NonPublic)!;
+            new Harmony("handbookperf").Patch(dummy, new HarmonyMethod(prefix));
+            if ((bool)hasForeign.Invoke(null, new object[] { dummy })!)
+                throw new Exception("own Harmony patch was treated as foreign");
+            new Harmony("otherhandbookmod").Patch(dummy, new HarmonyMethod(prefix));
+            if (!(bool)hasForeign.Invoke(null, new object[] { dummy })!)
+                throw new Exception("foreign Harmony patch was not detected");
+            Console.WriteLine("PASS foreign Harmony patch is detected; own patch is not");
             return 0;
         }
         catch (Exception ex)

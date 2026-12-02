@@ -4,7 +4,7 @@ Client-only mod for Vintage Story **1.22.7**. No server install or changes to ga
 
 ## Build
 
-Run `./.dotnet/dotnet.exe build -c Release` from the repository root, or run `powershell -ExecutionPolicy Bypass -File build.ps1` to build and package. Run the headless cache regression with `./.dotnet/dotnet.exe run --project tests -c Release`. If the game is installed elsewhere, pass `-VintageStoryPath "C:\path\to\game"` to the script or `-p:VintageStoryPath=...` to `dotnet build`. The script prefers the local SDK if present; otherwise it uses the .NET 10 SDK on `PATH`. The ZIP contains only `modinfo.json` and `HandbookPerf.dll`; Harmony is provided by the game.
+Run `./.dotnet/dotnet.exe build -c Release` from the repository root, or run `powershell -ExecutionPolicy Bypass -File build.ps1` to build and package. Run the headless cache and compatibility regression with `./.dotnet/dotnet.exe run --project tests -c Release`. If the game is installed elsewhere, pass `-VintageStoryPath "C:\path\to\game"` to the script or `-p:VintageStoryPath=...` to `dotnet build`. The script prefers the local SDK if present; otherwise it uses the .NET 10 SDK on `PATH`. The ZIP contains only `modinfo.json` and `HandbookPerf.dll`; Harmony is provided by the game.
 
 ## Config
 
@@ -34,6 +34,10 @@ The mod creates `<game data>/ModConfig/handbookperf.json` on first run. Restart 
 - `.handbookperf reset`: clears the caches. `.handbookperf rebuild-cache` also regenerates the static guide file. Session indexes rebuild lazily on the next detail page.
 
 To verify GUI behavior in-game, rapidly type, erase, and switch categories; verify that the final rows, order, and scrollbar match an `AsyncFiltering: false` run. Verify closing/reopening and changing GUI scale, and check a harvested item and a block drop against `ReverseIndexing: false`. These GUI checks require the game client.
+
+## Compatibility
+
+All patches are additive and applied at Harmony `Priority.Last`; the mod never transpiles or rewrites vanilla method bodies. If another Harmony owner patches `FilterItems`, `RegexFromSearchText`, `CountMatches`, `GetHandbookInfo`, `addObtainedThroughInfo`, or `Block.GetDropsForHandbook`, the affected optimization bypasses to vanilla for that call. Guide cache hits are checked against live page text, so asset patches and `TriggerOnInitCustomPages` changes are never overridden. Mods that mutate handbook pages without Harmony patches or `loadEntries` cannot be detected live; reload or restart the handbook after loading such a mod.
 
 ## Limits
 

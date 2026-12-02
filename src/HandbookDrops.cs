@@ -20,6 +20,7 @@ internal sealed class HandbookDrops(HandbookPerfSystem mod)
     private static readonly Type[] EqualsArgs = [typeof(ItemStack), typeof(ItemStack), typeof(string[])];
     private static readonly MethodInfo DropMethod = AccessTools.DeclaredMethod(typeof(Block), nameof(Block.GetDropsForHandbook), DropsArgs);
     private static readonly MethodInfo HarvestMethod = AccessTools.DeclaredMethod(typeof(CollectibleBehaviorHandbookTextAndExtraInfo), "addObtainedThroughInfo", HarvestArgs);
+    private static readonly MethodInfo InfoMethod = AccessTools.DeclaredMethod(typeof(CollectibleBehaviorHandbookTextAndExtraInfo), nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo), InfoArgs);
     private static readonly MethodInfo ItemEquals = AccessTools.DeclaredMethod(typeof(ItemStack), nameof(ItemStack.Equals), [typeof(IWorldAccessor), typeof(ItemStack), typeof(string[])]);
     private static readonly MethodInfo CollectibleEquals = AccessTools.DeclaredMethod(typeof(CollectibleObject), nameof(CollectibleObject.Equals), EqualsArgs);
     private static readonly MethodInfo BehaviorLookup = AccessTools.DeclaredMethod(typeof(CollectibleObject), "GetBehavior", [typeof(CollectibleBehavior[]), typeof(Type), typeof(bool)]);
@@ -52,10 +53,10 @@ internal sealed class HandbookDrops(HandbookPerfSystem mod)
         if (owner == null || !owner.system.OnMainThread || owner.harvestFailed) return;
         try
         {
-            if (HarvestMethod == null || ItemEquals == null || CollectibleEquals == null || BehaviorLookup == null
-                || HandbookPerfSystem.HasForeignPatches(HarvestMethod) || HandbookPerfSystem.HasForeignPatches(ItemEquals)
-                || HandbookPerfSystem.HasForeignPatches(CollectibleEquals) || HandbookPerfSystem.HasForeignPatches(BehaviorLookup)
-                || !IsHandbookSnapshot(capi, allStacks)) return;
+            if (HarvestMethod == null || InfoMethod == null || ItemEquals == null || CollectibleEquals == null || BehaviorLookup == null
+                || HandbookPerfSystem.HasForeignPatches(HarvestMethod) || HandbookPerfSystem.HasForeignPatches(InfoMethod)
+                || HandbookPerfSystem.HasForeignPatches(ItemEquals) || HandbookPerfSystem.HasForeignPatches(CollectibleEquals)
+                || HandbookPerfSystem.HasForeignPatches(BehaviorLookup) || !IsHandbookSnapshot(capi, allStacks)) return;
             owner.SetContext(capi);
             if (!ReferenceEquals(owner.indexed, allStacks))
             {
@@ -163,7 +164,8 @@ internal sealed class HandbookDrops(HandbookPerfSystem mod)
         if (owner == null || !owner.system.OnMainThread || owner.dropsFailed) return;
         try
         {
-            if (DropMethod == null || HasBehavior == null || HandbookPerfSystem.HasForeignPatches(DropMethod)
+            if (DropMethod == null || InfoMethod == null || HasBehavior == null
+                || HandbookPerfSystem.HasForeignPatches(InfoMethod) || HandbookPerfSystem.HasForeignPatches(DropMethod)
                 || HandbookPerfSystem.HasForeignPatches(HasBehavior) || !IsHandbookSnapshot(capi, allStacks)) return;
             owner.SetContext(capi);
             scanDepth++;
