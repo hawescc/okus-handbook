@@ -1,0 +1,335 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
+using Vintagestory.API.Client;
+using Vintagestory.API.Config;
+using Vintagestory.GameContent;
+
+namespace HandbookPerf;
+
+internal sealed class HandbookFilter(HandbookPerfSystem mod)
+{
+    private static readonly MethodInfo Target = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes);
+    private static readonly MethodInfo RegexFactory = AccessTools.DeclaredMethod(typeof(GuiDialog), nameof(GuiDialog.RegexFromSearchText), [typeof(string), typeof(bool)]);
+    private static readonly MethodInfo MatchCount = AccessTools.DeclaredMethod(typeof(GuiDialog), nameof(GuiDialog.CountMatches), [typeof(string), typeof(System.Text.RegularExpressions.Regex)]);
+    private static readonly AccessTools.FieldRef<GuiDialogHandbook, List<GuiHandbookPage>> Pages = Field<List<GuiHandbookPage>>("allHandbookPages");
+    private static readonly AccessTools.FieldRef<GuiDialogHandbook, List<IFlatListItem>> Shown = Field<List<IFlatListItem>>("shownHandbookPages");
+    private static readonly AccessTools.FieldRef<GuiDialogHandbook, bool> Loading = Field<bool>("loadingPagesAsync");
+    private static readonly AccessTools.FieldRef<GuiDialogHandbook, string?> Search = Field<string?>("currentSearchText");
+    private static readonly AccessTools.FieldRef<GuiDialogHandbook, GuiComposer> Overview = Field<GuiComposer>("overviewGui");
+    private static readonly AccessTools.FieldRef<GuiDialogHandbook, double> Height = Field<double>("listHeight");
+    private ConditionalWeakTable<GuiDialogHandbook, State> states = new();
+    private int worldEpoch, dispatchFailed;
+    private long applied, coalesced, snapshotTicks, workerTicks, applyTicks;
+
+    private sealed class State
+    {
+        public long Generation;
+        public bool Running, Pending, Disabled, Disposed;
+        public Exception? DispatchError;
+        public List<GuiHandbookPage>? Source;
+        public int SourceCount;
+        public string? Locale;
+        public readonly List<int> LivePages = [];
+        public readonly List<Entry> Input = [];
+        public readonly List<Score> Output = [];
+    }
+
+    internal readonly record struct Entry(GuiHandbookPage Page, string? Category, bool Excluded, string Title, string Text, float Weight);
+    internal readonly record struct Score(int Index, int Strict, int Title, int Length, int Text, float Weight);
+
+    private static AccessTools.FieldRef<GuiDialogHandbook, T> Field<T>(string name) =>
+        AccessTools.FieldRefAccess<GuiDialogHandbook, T>(AccessTools.DeclaredField(typeof(GuiDialogHandbook), name)
+            ?? throw new MissingFieldException(typeof(GuiDialogHandbook).FullName, name));
+
+    public void Install()
+    {
+        var type = typeof(GuiDialogHandbook);
+        RuntimeHelpers.RunClassConstructor(typeof(HandbookFilter).TypeHandle);
+        bool reload = mod.Patch(type, "loadEntries", Type.EmptyTypes, typeof(HandbookFilter), nameof(ReloadPrefix));
+        bool dispose = mod.Patch(type, nameof(GuiDialogHandbook.Dispose), Type.EmptyTypes, typeof(HandbookFilter), nameof(DisposePrefix));
+        bool recover = mod.Patch(type, nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)], typeof(HandbookFilter), nameof(RenderPrefix));
+        if (reload && dispose && recover) mod.Patch(type, nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes, typeof(HandbookFilter), nameof(FilterPrefix));
+    }
+
+    private static bool FilterPrefix(GuiDialogHandbook __instance) =>
+        HandbookPerfSystem.Current?.Filter?.Request(__instance) ?? true;
+
+    private static void ReloadPrefix(GuiDialogHandbook __instance) =>
+        HandbookPerfSystem.Current?.Filter?.Invalidate(__instance, disposing: false);
+
+    private static void DisposePrefix(GuiDialogHandbook __instance) =>
+        HandbookPerfSystem.Current?.Filter?.Invalidate(__instance, disposing: true);
+
+    private static void RenderPrefix(GuiDialogHandbook __instance)
+    {
+        var filter = HandbookPerfSystem.Current?.Filter;
+        if (filter != null && Volatile.Read(ref filter.dispatchFailed) != 0
+            && filter.states.TryGetValue(__instance, out var state) && Volatile.Read(ref state.DispatchError) != null)
+            __instance.FilterItems();
+    }
+
+    private void Invalidate(GuiDialogHandbook dialog, bool disposing)
+    {
+        if (!states.TryGetValue(dialog, out var state)) return;
+        Interlocked.Increment(ref state.Generation);
+        state.Pending = false;
+        state.Source = null;
+        state.Disposed |= disposing;
+    }
+
+    public void LeaveWorld()
+    {
+        Interlocked.Increment(ref worldEpoch);
+        states = new();
+        Volatile.Write(ref dispatchFailed, 0);
+    }
+
+    private static bool UseVanilla() => Target == null || RegexFactory == null || MatchCount == null
+        || HandbookPerfSystem.HasForeignPatches(Target) || HandbookPerfSystem.HasForeignPatches(RegexFactory)
+        || HandbookPerfSystem.HasForeignPatches(MatchCount);
+
+    private bool Request(GuiDialogHandbook dialog)
+    {
+        if (!mod.OnMainThread) return true;
+        State state = states.GetOrCreateValue(dialog);
+        long generation = Interlocked.Increment(ref state.Generation);
+        state.Pending = false;
+        if (Interlocked.Exchange(ref state.DispatchError, null) is { } dispatchError)
+        {
+            state.Running = false;
+            Disable(state, dispatchError);
+        }
+        if (state.Disabled || state.Disposed || Loading(dialog) || UseVanilla()) return true;
+        if (state.Running)
+        {
+            state.Pending = true;
+            coalesced++;
+            return false;
+        }
+
+        try
+        {
+            state.Running = true;
+            Start(dialog, state, generation);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            state.Running = false;
+            Disable(state, ex);
+            return true;
+        }
+    }
+
+    private void Start(GuiDialogHandbook dialog, State state, long generation)
+    {
+        var rawSearch = Search(dialog);
+        var category = dialog.currentCatgoryCode;
+        int epoch = Volatile.Read(ref worldEpoch);
+        long started = Stopwatch.GetTimestamp();
+        Snapshot(dialog, category, state);
+        snapshotTicks += Stopwatch.GetTimestamp() - started;
+        int batch = mod.Config.BatchFiltering ? mod.Config.BatchSize : int.MaxValue;
+        _ = Task.Run(() =>
+        {
+            Exception? error = null;
+            long workStarted = Stopwatch.GetTimestamp();
+            try
+            {
+                Match(state.Input, rawSearch ?? "", category, batch, state.Output, () =>
+                    generation != Volatile.Read(ref state.Generation) || epoch != Volatile.Read(ref worldEpoch));
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            long elapsed = Stopwatch.GetTimestamp() - workStarted;
+            if (epoch != Volatile.Read(ref worldEpoch)) return;
+            try
+            {
+                mod.Api.Event.EnqueueMainThreadTask(() => Complete(dialog, state, generation, epoch, rawSearch, category, elapsed, error), "handbookperf-filter");
+            }
+            catch (Exception ex)
+            {
+                // A failed dispatcher cannot run vanilla off-thread. The next GUI frame recovers on main.
+                Interlocked.Exchange(ref state.DispatchError, ex);
+                Volatile.Write(ref dispatchFailed, 1);
+            }
+        });
+    }
+
+    private void Snapshot(GuiDialogHandbook dialog, string? category, State state)
+    {
+        List<GuiHandbookPage> source = Pages(dialog);
+        string locale = Lang.CurrentLocale;
+        if (ReferenceEquals(state.Source, source) && state.SourceCount == source.Count && state.Locale == locale)
+        {
+            foreach (int i in state.LivePages) state.Input[i] = CaptureEntry(source[i], category, live: true);
+            return;
+        }
+
+        state.Input.Clear();
+        state.Input.EnsureCapacity(source.Count);
+        state.LivePages.Clear();
+        Dictionary<Type, bool> liveTypes = [];
+        foreach (GuiHandbookPage page in source)
+        {
+            Type type = page.GetType();
+            if (!liveTypes.TryGetValue(type, out bool live)) liveTypes[type] = live = NeedsLiveCapture(type);
+            if (live) state.LivePages.Add(state.Input.Count);
+            state.Input.Add(CaptureEntry(page, category, live));
+        }
+        state.Source = source;
+        state.SourceCount = source.Count;
+        state.Locale = locale;
+    }
+
+    private static bool NeedsLiveCapture(Type type)
+    {
+        if (type != typeof(GuiHandbookTextPage) && type != typeof(GuiHandbookTutorialPage)
+            && type != typeof(GuiHandbookItemStackPage) && type != typeof(GuiHandbookGroupedItemstackPage)
+            && type != typeof(GuiHandbookCommandPage) && type != typeof(GuiHandbookMealRecipePage)) return true;
+        return Patched(nameof(GuiHandbookPage.GetPageText)) || Patched("get_CategoryCode") || Patched("get_IsDuplicate") || Patched("get_SearchWeightOffset");
+
+        bool Patched(string name) => AccessTools.Method(type, name, Type.EmptyTypes) is { } method && HandbookPerfSystem.HasForeignPatches(method);
+    }
+
+    private Entry CaptureEntry(GuiHandbookPage page, string? category, bool live)
+    {
+        string? pageCategory = page.CategoryCode;
+        if ((live && category != null && pageCategory != category) || page.IsDuplicate)
+            return new Entry(page, pageCategory, true, "", "", 0);
+        if (!live && page.GetType() == typeof(GuiHandbookTextPage)
+            && mod.Corpus?.TryGet((GuiHandbookTextPage)page, out var cached) == true)
+            return new Entry(page, pageCategory, false, cached.Title ?? "", cached.Text ?? "", 1f + page.SearchWeightOffset);
+        PageText text = page.GetPageText();
+        return new Entry(page, pageCategory, false, text.Title ?? "", text.Text ?? "", 1f + page.SearchWeightOffset);
+    }
+
+    internal static void Match(List<Entry> input, string search, string? category, int batch, List<Score> output, Func<bool>? cancelled = null, bool baseline = false)
+    {
+        output.Clear();
+        if (cancelled?.Invoke() == true) return;
+        // Both vanilla regexes match the empty pattern for an empty query; vanilla does not sort it.
+        var regex = baseline || search.Length != 0 ? GuiDialog.RegexFromSearchText(search, false) : null;
+        var strict = regex == null ? null : GuiDialog.RegexFromSearchText(search, true);
+        for (int i = 0; i < input.Count;)
+        {
+            int end = i + Math.Min(batch, input.Count - i);
+            for (; i < end; i++)
+            {
+                Entry entry = input[i];
+                if (entry.Excluded || (category != null && entry.Category != category)) continue;
+                if (regex == null)
+                {
+                    output.Add(new Score(i, 0, 0, 0, 0, 0));
+                    continue;
+                }
+                int title = baseline ? GuiDialog.CountMatches(entry.Title, regex) : regex.Count(entry.Title.AsSpan());
+                int exact = baseline ? GuiDialog.CountMatches(entry.Title, strict!) : 0;
+                int text = baseline ? GuiDialog.CountMatches(entry.Text, regex) : regex.Count(entry.Text.AsSpan());
+                if (title == 0 && text == 0) continue;
+                if (!baseline) exact = strict!.Count(entry.Title.AsSpan());
+                output.Add(new Score(i, exact, title, entry.Title.Length, text, entry.Weight));
+            }
+            if (cancelled?.Invoke() == true) return;
+        }
+        if (search.Length > 0) output.Sort(CompareScores);
+    }
+
+    private static int CompareScores(Score a, Score b)
+    {
+        int cmp = b.Strict - a.Strict;
+        if (cmp != 0) return cmp;
+        cmp = b.Title - a.Title;
+        if (cmp != 0) return cmp;
+        cmp = b.Weight.CompareTo(a.Weight);
+        if (cmp != 0) return cmp;
+        cmp = a.Length - b.Length;
+        return cmp != 0 ? cmp : b.Text - a.Text;
+    }
+
+    private void Complete(GuiDialogHandbook dialog, State state, long generation, int epoch, string? search, string? category, long elapsed, Exception? error)
+    {
+        state.Running = false;
+        bool pending = state.Pending;
+        state.Pending = false;
+        if (state.Disposed || epoch != Volatile.Read(ref worldEpoch) || HandbookPerfSystem.Current != mod) return;
+        workerTicks += elapsed;
+        if (error != null) Disable(state, error);
+        if (pending)
+        {
+            dialog.FilterItems();
+            return;
+        }
+        if (generation != Volatile.Read(ref state.Generation) || Loading(dialog)) return;
+        if (error != null || search != Search(dialog) || category != dialog.currentCatgoryCode || UseVanilla())
+        {
+            dialog.FilterItems();
+            return;
+        }
+
+        try
+        {
+            long started = Stopwatch.GetTimestamp();
+            var shown = Shown(dialog);
+            shown.Clear();
+            shown.EnsureCapacity(state.Output.Count);
+            foreach (Score score in state.Output) shown.Add(state.Input[score.Index].Page);
+            var overview = Overview(dialog);
+            var flatList = overview.GetFlatList("stacklist");
+            flatList.CalcTotalHeight();
+            overview.GetScrollbar("scrollbar").SetHeights((float)Height(dialog), (float)flatList.insideBounds.fixedHeight);
+            applyTicks += Stopwatch.GetTimestamp() - started;
+            applied++;
+        }
+        catch (Exception ex)
+        {
+            Disable(state, ex);
+            dialog.FilterItems();
+        }
+    }
+
+    private void Disable(State state, Exception error)
+    {
+        state.Disabled = true;
+        mod.Warn("async filtering failed; using vanilla for this handbook", error);
+    }
+
+    public string Stats() => $"filter: {applied} applied, {coalesced} coalesced; total snapshot/worker/apply {Ms(snapshotTicks):N1}/{Ms(workerTicks):N1}/{Ms(applyTicks):N1} ms";
+
+    public string Benchmark()
+    {
+        foreach (var gui in mod.Api.Gui.LoadedGuis)
+        {
+            if (gui is not GuiDialogHandbook dialog || Loading(dialog) || Pages(dialog).Count == 0) continue;
+            List<Entry> input = [];
+            long start = Stopwatch.GetTimestamp();
+            foreach (GuiHandbookPage page in Pages(dialog))
+            {
+                var entry = CaptureEntry(page, null, live: true);
+                if (!entry.Excluded) input.Add(entry);
+                if (input.Count == 4000) break;
+            }
+            double snapshot = Ms(Stopwatch.GetTimestamp() - start);
+            string search = Search(dialog) is { Length: > 0 } query ? query : "clay";
+            List<Score> baseline = [], optimized = [];
+            Match(input, search, null, int.MaxValue, baseline, baseline: true);
+            Match(input, search, null, mod.Config.BatchSize, optimized);
+            start = Stopwatch.GetTimestamp();
+            Match(input, search, null, int.MaxValue, baseline, baseline: true);
+            double vanilla = Ms(Stopwatch.GetTimestamp() - start);
+            start = Stopwatch.GetTimestamp();
+            Match(input, search, null, mod.Config.BatchSize, optimized);
+            double fast = Ms(Stopwatch.GetTimestamp() - start);
+            bool equal = baseline.Count == optimized.Count;
+            for (int i = 0; equal && i < baseline.Count; i++) equal = baseline[i].Index == optimized[i].Index;
+            return $"{input.Count} live pages, {optimized.Count} matches for '{search}', order {(equal ? "identical" : "DIFFERS")}; snapshot {snapshot:N2} ms, vanilla scan {vanilla:N2} ms, optimized scan {fast:N2} ms (no GUI work).";
+        }
+        return "No loaded handbook pages. Open the handbook first.";
+    }
+
+    private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+}

@@ -1,0 +1,7 @@
+/.dotnet/
+/.omp/
+/bin/
+/obj/
+/dist/
+/research/
+/dotnet-install.ps1

@@ -1,0 +1,10 @@
+{
+  "type": "code",
+  "modid": "handbookperf",
+  "name": "Handbook Perf",
+  "description": "Moves handbook search off the game thread and speeds up safe handbook lookups.",
+  "version": "1.0.0",
+  "side": "client",
+  "requiredOnServer": false,
+  "dependencies": { "game": "1.22.7" }
+}
