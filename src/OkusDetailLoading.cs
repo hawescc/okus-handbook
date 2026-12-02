@@ -149,6 +149,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         if (Owner is not { enabled: true, OnMainThread: true } owner) return;
         __state = owner.composing;
         owner.composing = __instance;
+        OkusHandbookSystem.Current?.Progressive?.CancelAll();
         if (owner.pending is { } request && request.Dialog == __instance && request.Result == null &&
             ActivePage(__instance) != request.Page)
             owner.Cancel();

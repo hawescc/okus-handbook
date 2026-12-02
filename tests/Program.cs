@@ -167,6 +167,16 @@ static class Program
                 var info = AccessTools.DeclaredMethod(behavior, "GetHandbookInfo", infoArgs);
                 if (!Harmony.GetPatchInfo(info).Prefixes.Any(patch => patch.PatchMethod.Name == "HandbookInfoPrefix"))
                     throw new Exception("The shared handbook detail method did not receive the staged loading hook.");
+
+                var progressiveType = mod.GetType("OkusHandbook.OkusProgressive", true)!;
+                var progressive = Activator.CreateInstance(progressiveType, [new OkusHandbook.OkusHandbookSystem()])!;
+                AccessTools.DeclaredMethod(progressiveType, "Install").Invoke(progressive, null);
+                var composer = AccessTools.DeclaredMethod(typeof(GuiComposer), "Compose", [typeof(bool)]);
+                var richCompose = AccessTools.DeclaredMethod(typeof(GuiElementRichtext), "ComposeElements");
+                if (!Harmony.GetPatchInfo(composer).Owners.Contains("okushandbook") ||
+                    !Harmony.GetPatchInfo(richCompose).Owners.Contains("okushandbook"))
+                    throw new Exception("The progressive compose hooks did not attach to the installed composer.");
+                Console.WriteLine("PASS progressive compose hooks attach without replacing the composer");
             }
             finally { new Harmony("okushandbook").UnpatchAll("okushandbook"); }
             Console.WriteLine("PASS detail patches and profiling hooks apply to the installed game and candidate selection preserves vanilla order");

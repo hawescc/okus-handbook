@@ -33,6 +33,8 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
   "BatchDetailGeneration": true,
   "DetailBatchSize": 512,
   "CacheDetailData": true,
+  "ExperimentalProgressiveCompose": false,
+  "ProgressiveComposeBatchSize": 64,
   "DebugLogging": false,
   "DetailOptimizer": "okus"
 }
@@ -46,6 +48,8 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - `BatchDetailGeneration` spreads client-thread capture over ticks
 - `DetailBatchSize` caps the number of sources read per tick when batching is enabled, capture yields after roughly 2 ms
 - `CacheDetailData` reuses candidate lists across page opens and allows disk reuse with `PersistentCaching` in single player
+- `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
+- `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active
 - `DebugLogging`: extra patch/cache details in the client log
 - `DetailOptimizer`: `okus` or `optitime` detail handling
 
@@ -77,13 +81,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 3. Run `.okus detail` for method timings, staged page counts, worker-resolved grid matches, and peak time for each section, the report also appears in the client log
 4. For a vanilla detail baseline, restart with `"AsyncDetailGeneration": false`, `"ReverseIndexing": false`, and OptiTime handbook optimizations disabled, repeat in the same world with the same items
 
-If `compose GUI` is the peak, the remaining cost is the final main-thread Cairo layout and texture upload.
-
-## Limits
-
-- Final detail-page GUI composition stays on the client thread
-- Moving Cairo layout or texture upload to a worker is not safe and is not attempted
-- One large rich-text page can still stutter once when it is finally composed
+If `compose GUI` remains high with progressive compose on, check for other handbook or GUI mods patching the same composer before changing Okus.
 
 ## Build
 

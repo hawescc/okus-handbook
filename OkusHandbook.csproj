@@ -13,5 +13,6 @@
     <Reference Include="VintagestoryLib" HintPath="$(VintageStoryPath)/VintagestoryLib.dll" Private="false" />
     <Reference Include="VSSurvivalMod" HintPath="$(VintageStoryPath)/Mods/VSSurvivalMod.dll" Private="false" />
     <Reference Include="0Harmony" HintPath="$(VintageStoryPath)/Lib/0Harmony.dll" Private="false" />
+    <Reference Include="cairo-sharp" HintPath="$(VintageStoryPath)/Lib/cairo-sharp.dll" Private="false" />
   </ItemGroup>
 </Project>

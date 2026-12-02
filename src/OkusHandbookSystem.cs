@@ -17,6 +17,8 @@ public sealed class OkusHandbookConfig
     public bool BatchDetailGeneration { get; set; } = true;
     public int DetailBatchSize { get; set; } = 512;
     public bool CacheDetailData { get; set; } = true;
+    public bool ExperimentalProgressiveCompose { get; set; } = false;
+    public int ProgressiveComposeBatchSize { get; set; } = 64;
     public bool DebugLogging { get; set; } = false;
     public string DetailOptimizer { get; set; } = "okus";
 }
@@ -36,6 +38,7 @@ public sealed class OkusHandbookSystem : ModSystem
     internal OkusDetail? Detail { get; private set; }
     internal OkusDetailProfile? DetailProfile { get; private set; }
     internal OkusDetailLoading? DetailLoading { get; private set; }
+    internal OkusProgressive? Progressive { get; private set; }
     internal bool OnMainThread => Environment.CurrentManagedThreadId == RuntimeEnv.MainThreadId;
 
     public override bool ShouldLoad(EnumAppSide forSide) => forSide == EnumAppSide.Client;
@@ -54,6 +57,8 @@ public sealed class OkusHandbookSystem : ModSystem
             TrySetup("detail indexes", () => (Detail = new(this)).Install());
         if (Config.AsyncDetailGeneration && Config.DetailOptimizer == "okus")
             TrySetup("staged detail loading", () => (DetailLoading = new(this)).Install());
+        if (Config.ExperimentalProgressiveCompose)
+            TrySetup("progressive detail compose", () => (Progressive = new(this)).Install());
         TrySetup("chat command", RegisterCommand);
     }
 
@@ -71,6 +76,7 @@ public sealed class OkusHandbookSystem : ModSystem
         }
         Config.BatchSize = Math.Clamp(Config.BatchSize, 1, 8192);
         Config.DetailBatchSize = Math.Clamp(Config.DetailBatchSize, 1, 8192);
+        Config.ProgressiveComposeBatchSize = Math.Clamp(Config.ProgressiveComposeBatchSize, 1, 4096);
         Config.DetailOptimizer = string.Equals(Config.DetailOptimizer, "optitime", StringComparison.OrdinalIgnoreCase) ? "optitime" : "okus";
     }
 
@@ -97,6 +103,8 @@ public sealed class OkusHandbookSystem : ModSystem
         {
             string report = $"{DetailProfile?.Stats() ?? "detail timings unavailable"}\n" +
                 $"{Detail?.Stats() ?? "detail indexing off"}\n{DetailLoading?.Stats() ?? "staged details off"}";
+                $"{Detail?.Stats() ?? "detail indexing off"}\n{DetailLoading?.Stats() ?? "staged details off"}\n" +
+                $"{Progressive?.Stats() ?? "progressive compose off"}";
             Api.Logger.Notification($"[Okus Handbook] {report}");
             return TextCommandResult.Success(report);
         }).EndSubCommand();
@@ -105,6 +113,7 @@ public sealed class OkusHandbookSystem : ModSystem
             Filter?.ResetStats();
             DetailProfile?.Reset();
             DetailLoading?.ResetStats();
+            Progressive?.ResetStats();
             return TextCommandResult.Success("Handbook timing counters reset.");
         }).EndSubCommand();
         cmd.BeginSubCommand("benchmark").WithDescription("Compare vanilla and Okus search on up to 4,000 live pages").HandleWith(_ =>
@@ -123,6 +132,7 @@ public sealed class OkusHandbookSystem : ModSystem
         Filter?.LeaveWorld();
         Drops?.Reset();
         DetailLoading?.LeaveWorld();
+        Progressive?.LeaveWorld();
         Detail?.Reset();
         Corpus?.Forget();
     }
