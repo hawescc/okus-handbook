@@ -13,6 +13,10 @@ public sealed class OkusHandbookConfig
     public int BatchSize { get; set; } = 512;
     public bool PersistentCaching { get; set; } = true;
     public bool ReverseIndexing { get; set; } = true;
+    public bool AsyncDetailGeneration { get; set; } = true;
+    public bool BatchDetailGeneration { get; set; } = true;
+    public int DetailBatchSize { get; set; } = 512;
+    public bool CacheDetailData { get; set; } = true;
     public bool DebugLogging { get; set; } = false;
     public string DetailOptimizer { get; set; } = "okus";
 }
@@ -29,6 +33,9 @@ public sealed class OkusHandbookSystem : ModSystem
     internal OkusFilter? Filter { get; private set; }
     internal OkusCorpus? Corpus { get; private set; }
     internal OkusDrops? Drops { get; private set; }
+    internal OkusDetail? Detail { get; private set; }
+    internal OkusDetailProfile? DetailProfile { get; private set; }
+    internal OkusDetailLoading? DetailLoading { get; private set; }
     internal bool OnMainThread => Environment.CurrentManagedThreadId == RuntimeEnv.MainThreadId;
 
     public override bool ShouldLoad(EnumAppSide forSide) => forSide == EnumAppSide.Client;
@@ -42,6 +49,11 @@ public sealed class OkusHandbookSystem : ModSystem
         if (Config.PersistentCaching) TrySetup("static guide cache", () => (Corpus = new(this)).Install());
         if (Config.AsyncFiltering) TrySetup("async search", () => (Filter = new(this)).Install());
         if (Config.ReverseIndexing) TrySetup("reverse lookups", () => (Drops = new(this)).Install());
+        TrySetup("detail timings", () => (DetailProfile = new(this)).Install());
+        if (Config.ReverseIndexing && Config.DetailOptimizer == "okus")
+            TrySetup("detail indexes", () => (Detail = new(this)).Install());
+        if (Config.AsyncDetailGeneration && Config.DetailOptimizer == "okus")
+            TrySetup("staged detail loading", () => (DetailLoading = new(this)).Install());
         TrySetup("chat command", RegisterCommand);
     }
 
@@ -58,6 +70,7 @@ public sealed class OkusHandbookSystem : ModSystem
             Warn("could not read or write the config; using defaults", ex);
         }
         Config.BatchSize = Math.Clamp(Config.BatchSize, 1, 8192);
+        Config.DetailBatchSize = Math.Clamp(Config.DetailBatchSize, 1, 8192);
         Config.DetailOptimizer = string.Equals(Config.DetailOptimizer, "optitime", StringComparison.OrdinalIgnoreCase) ? "optitime" : "okus";
     }
 
@@ -69,6 +82,7 @@ public sealed class OkusHandbookSystem : ModSystem
         {
             Corpus?.Reset();
             Drops?.Reset();
+            Detail?.Reset(rebuild: true, clearDisk: true);
             return TextCommandResult.Success("Okus Handbook caches cleared.");
         }).EndSubCommand();
         cmd.BeginSubCommand("rebuild-cache").WithDescription("Rebuild the static cache and refresh session indexes on next use").HandleWith(_ =>
@@ -76,12 +90,22 @@ public sealed class OkusHandbookSystem : ModSystem
             Corpus?.Reset();
             Corpus?.Load();
             Drops?.Reset();
+            Detail?.Reset(rebuild: true, clearDisk: true);
             return TextCommandResult.Success(Corpus?.Stats() ?? "Persistent caching is off; session indexes cleared.");
         }).EndSubCommand();
-        cmd.BeginSubCommand("reset-stats").WithDescription("Reset search timing counters").HandleWith(_ =>
+        cmd.BeginSubCommand("detail").WithDescription("Show main-thread detail timings and index status").HandleWith(_ =>
+        {
+            string report = $"{DetailProfile?.Stats() ?? "detail timings unavailable"}\n" +
+                $"{Detail?.Stats() ?? "detail indexing off"}\n{DetailLoading?.Stats() ?? "staged details off"}";
+            Api.Logger.Notification($"[Okus Handbook] {report}");
+            return TextCommandResult.Success(report);
+        }).EndSubCommand();
+        cmd.BeginSubCommand("reset-stats").WithDescription("Reset search and detail timing counters").HandleWith(_ =>
         {
             Filter?.ResetStats();
-            return TextCommandResult.Success("Search timing counters reset.");
+            DetailProfile?.Reset();
+            DetailLoading?.ResetStats();
+            return TextCommandResult.Success("Handbook timing counters reset.");
         }).EndSubCommand();
         cmd.BeginSubCommand("benchmark").WithDescription("Compare vanilla and Okus search on up to 4,000 live pages").HandleWith(_ =>
         {
@@ -98,15 +122,17 @@ public sealed class OkusHandbookSystem : ModSystem
     {
         Filter?.LeaveWorld();
         Drops?.Reset();
+        DetailLoading?.LeaveWorld();
+        Detail?.Reset();
         Corpus?.Forget();
     }
 
-    internal bool Patch(Type targetType, string method, Type[] args, Type hooks, string? prefix = null, string? postfix = null, string? finalizer = null, int priority = Priority.Last)
+    internal bool Patch(Type targetType, string method, Type[] args, Type hooks, string? prefix = null, string? postfix = null, string? finalizer = null, int priority = Priority.Last, string? transpiler = null)
     {
         try
         {
             var target = AccessTools.DeclaredMethod(targetType, method, args) ?? throw new MissingMethodException(targetType.FullName, method);
-            harmony.Patch(target, Hook(prefix), Hook(postfix), finalizer: Hook(finalizer));
+            harmony.Patch(target, Hook(prefix), Hook(postfix), Hook(transpiler), Hook(finalizer));
             Debug($"patched {targetType.Name}.{method}");
             return true;
         }

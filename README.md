@@ -1,18 +1,22 @@
 # Okus Handbook
 
-Client-side handbook performance mod for Vintage Story **1.22.7**.
+Client-side handbook performance mod for Vintage Story **1.22.7**
 
 ## What it does
 
-- Search matching and sorting off the client thread.
-- Reuses the page snapshot between searches; newest search wins.
-- Batches cancellation checks; configurable `BatchSize`.
-- Caches static guide text across sessions.
-- Indexes harvest and plain block-drop lookups for detail pages.
+- Search matching and sorting off the client thread
+- Reuses the page snapshot between searches, newest search wins
+- Batches cancellation checks, configurable `BatchSize`
+- Caches static guide text across sessions
+- Prepares reverse indexes for item details, including drops, harvests, processing, storage, and grid recipe inputs and outputs
+- Shows a loading page for item details, prepares candidates on a worker, and runs client-thread sections across frames
+- Resolves definite grid recipe matches and counts clay recipe voxels on a worker, custom matching and page composition run on the client thread
+- Looks up knapping, clay forming, smithing, cooking, and barrel recipe candidates on the worker for both recipe directions
+- Defers overview setup on hover-H until the overview is shown
 
 ## Install
 
-Drop `dist/okushandbook_1.0.0.zip` into `Mods`.
+Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 
 ## Config
 
@@ -25,37 +29,53 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`.
   "BatchSize": 512,
   "PersistentCaching": true,
   "ReverseIndexing": true,
+  "AsyncDetailGeneration": true,
+  "BatchDetailGeneration": true,
+  "DetailBatchSize": 512,
+  "CacheDetailData": true,
   "DebugLogging": false,
   "DetailOptimizer": "okus"
 }
 ```
 
-- `AsyncFiltering`: search work off the client thread.
-- `BatchFiltering` / `BatchSize`: how often newer searches cancel older work.
-- `PersistentCaching`: static guide text across sessions.
-- `ReverseIndexing`: detail-page indexes; enables `DetailOptimizer`.
-- `DebugLogging`: extra patch/cache details in the client log.
-- `DetailOptimizer`: `okus` or `optitime` detail handling.
+- `AsyncFiltering`: search work off the client thread
+- `BatchFiltering` / `BatchSize`: how often newer searches cancel older work
+- `PersistentCaching` controls disk caches for guide text and single-player detail indexes
+- `ReverseIndexing`: detail-page indexes, enables `DetailOptimizer`
+- `AsyncDetailGeneration` builds detail indexes and prepares page candidates on a worker, enables staged detail loading
+- `BatchDetailGeneration` spreads client-thread capture over ticks
+- `DetailBatchSize` caps the number of sources read per tick when batching is enabled, capture yields after roughly 2 ms
+- `CacheDetailData` reuses candidate lists across page opens and allows disk reuse with `PersistentCaching` in single player
+- `DebugLogging`: extra patch/cache details in the client log
+- `DetailOptimizer`: `okus` or `optitime` detail handling
 
 ## Compatibility
 
-- Additive Harmony patches; no transpilers, no vanilla method rewrites.
-- Defers to other Harmony owners on shared handbook methods.
-- Attribute Rendering Library 3.2.0 supported; variant filtering preserved.
-- Built for 1.22.7; 1.23 untested.
-- If a mod changes handbook text at runtime: `/debug reloadhandbook` or restart.
+- Harmony patches limit selected vanilla scans to candidate data and keep vanilla matching and page composition
+- Defers to other Harmony owners on shared handbook methods
+- Stages grouped weapon pages from OverhaulLib Legacy Compat and preserves its grouped recipe matching
+- Attribute Rendering Library 3.2.0 supported, with variant filtering and live property suppliers preserved
+- Built for 1.22.7, 1.23 untested
+- Indexes refresh on handbook reload, world changes, and recipe collection changes, use `/debug reloadhandbook` after a mod edits existing registry entries in place
 
 ### Detail optimizer
 
-- `"okus"` (default): removes OptiTime's handbook prefix; Okus handles detail pages.
-- `"optitime"`: OptiTime handles detail pages; enable its `HandbookOptimizations`.
-- Applies only when `ReverseIndexing` is enabled; try `optitime` if `H` on an item still stutters.
+- `"okus"` default: removes OptiTime's handbook prefix, Okus handles detail pages
+- `"optitime"`: OptiTime handles detail pages, enable its `HandbookOptimizations`
+- `ReverseIndexing` controls the candidate indexes, staged detail loading waits for a cold index to finish, unavailable indexes use vanilla data
 
 ## Benchmark
 
-- Open the handbook, then `.okus benchmark`: vanilla vs Okus matcher on up to 4,000 live pages; prints % matcher CPU saved. Excludes GUI work.
-- `.okus reset-stats`, run searches, `.okus`: snapshot/worker/apply totals and coalesced requests.
-- A/B: set `"AsyncFiltering": false` and repeat the same searches.
+- Open the handbook then run `.okus benchmark`: vanilla vs Okus matcher on up to 4,000 live pages, prints % matcher CPU saved, excludes GUI work
+- `.okus reset-stats`, run searches, `.okus`: snapshot/worker/apply totals and coalesced requests
+- A/B: set `"AsyncFiltering": false` and repeat the same searches
+
+### Item detail timing
+
+1. In a loaded world, run `.okus detail` to check index readiness, then run `.okus reset-stats`
+2. Hover an inventory item and press **H**, close the handbook and repeat with the same items, including recipe-heavy ones
+3. Run `.okus detail` for method timings, staged page counts, worker-resolved grid matches, and peak time for each section, the report also appears in the client log
+4. For a vanilla detail baseline, restart with `"AsyncDetailGeneration": false`, `"ReverseIndexing": false`, and OptiTime handbook optimizations disabled, repeat in the same world with the same items
 
 ## Build
 

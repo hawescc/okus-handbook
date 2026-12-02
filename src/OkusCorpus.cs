@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Vintagestory.API.Client;
+using Vintagestory.API.Common;
 using Vintagestory.API.Config;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.Util;
@@ -22,6 +23,8 @@ internal sealed class OkusCorpus(OkusHandbookSystem mod)
 
     private sealed record Guide(string Category, string Title, string Text);
     private sealed record FileData(string Fingerprint, Dictionary<string, Guide> Guides);
+
+    internal static string CacheDirectory(ICoreClientAPI api) => api.GetOrCreateDataPath("ModData/OkusHandbook");
 
     public void Install() => mod.Patch(typeof(GuiDialogSurvivalHandbook), "initCustomPages", Type.EmptyTypes,
         typeof(OkusCorpus), postfix: nameof(OnGuidesLoaded));
@@ -48,7 +51,7 @@ internal sealed class OkusCorpus(OkusHandbookSystem mod)
             string translated = Path.Combine(assets, "game", "lang", locale + ".json");
             string fingerprint = Fingerprint(locale, files, en, translated);
             loadedLocale = locale;
-            path ??= Path.Combine(mod.Api.GetOrCreateDataPath("ModData/OkusHandbook"), "guide-corpus.json");
+            path ??= Path.Combine(CacheDirectory(mod.Api), "guide-corpus.json");
             guides = Read(fingerprint);
             if (guides != null)
             {
@@ -131,6 +134,11 @@ internal sealed class OkusCorpus(OkusHandbookSystem mod)
     {
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(data);
         if (json.Length > MaxFile) return;
+        WriteAtomic(path!, json);
+    }
+
+    internal static void WriteAtomic(string path, byte[] json)
+    {
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -139,7 +147,7 @@ internal sealed class OkusCorpus(OkusHandbookSystem mod)
                 stream.Write(json);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temporary, path!, overwrite: true);
+            File.Move(temporary, path, overwrite: true);
         }
         finally
         {
@@ -181,7 +189,7 @@ internal sealed class OkusCorpus(OkusHandbookSystem mod)
         if (disabled) return;
         try
         {
-            path ??= Path.Combine(mod.Api.GetOrCreateDataPath("ModData/OkusHandbook"), "guide-corpus.json");
+            path ??= Path.Combine(CacheDirectory(mod.Api), "guide-corpus.json");
             File.Delete(path);
         }
         catch (Exception ex) { Disable(ex); }

@@ -12,8 +12,6 @@ namespace OkusHandbook;
 internal sealed class OkusDrops(OkusHandbookSystem mod)
 {
     private const int MaxDrops = 8192;
-    private const int MaxStacks = 65536;
-    private const int MaxLinks = 65536;
     private static readonly Type[] InfoArgs = [typeof(ItemSlot), typeof(ICoreClientAPI), typeof(ItemStack[]), typeof(ActionConsumable<string>)];
     private static readonly Type[] HarvestArgs = [typeof(ICoreClientAPI), typeof(ItemStack[]), typeof(ActionConsumable<string>), typeof(ItemStack), typeof(List<RichTextComponentBase>), typeof(float), typeof(List<ItemStack>)];
     private static readonly Type[] DropsArgs = [typeof(ItemStack), typeof(IPlayer)];
@@ -27,15 +25,12 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
     private static readonly MethodInfo HasBehavior = AccessTools.DeclaredMethod(typeof(Block), nameof(Block.HasBehavior), [typeof(string), typeof(IClassRegistryAPI)]);
     [ThreadStatic] private static int scanDepth;
 
-    private sealed record HarvestIndex(Dictionary<(EnumItemClass, int), List<int>> ByDrop, List<int> Uncertain, ItemStack[] DefaultCandidates);
     private readonly OkusHandbookSystem system = mod;
     private readonly record struct Drops(ITreeAttribute Attributes, BlockDropItemStack[] Values);
     private readonly Dictionary<ItemStack, Drops> drops = new(ReferenceEqualityComparer.Instance);
-    private ItemStack[]? indexed;
-    private HarvestIndex? harvest;
     private IWorldAccessor? world;
     private IPlayer? player;
-    private bool harvestFailed, dropsFailed;
+    private bool dropsFailed;
     private long harvestQueries, harvestPruned, dropHits, dropMisses;
 
     public void Install()
@@ -74,29 +69,21 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
     private static void HarvestPrefix(ICoreClientAPI capi, ref ItemStack[] allStacks, ItemStack stack)
     {
         var owner = OkusHandbookSystem.Current?.Drops;
-        if (owner == null || !owner.system.OnMainThread || owner.harvestFailed) return;
+        if (owner == null || !owner.system.OnMainThread) return;
         try
         {
             if (HarvestMethod == null || InfoMethod == null || ItemEquals == null || CollectibleEquals == null || BehaviorLookup == null
                 || OkusHandbookSystem.HasForeignPatches(HarvestMethod) || OkusHandbookSystem.HasForeignPatches(InfoMethod)
                 || OkusHandbookSystem.HasForeignPatches(ItemEquals) || OkusHandbookSystem.HasForeignPatches(CollectibleEquals)
                 || OkusHandbookSystem.HasForeignPatches(BehaviorLookup) || !IsHandbookSnapshot(capi, allStacks)) return;
-            owner.SetContext(capi);
-            if (!ReferenceEquals(owner.indexed, allStacks))
-            {
-                owner.indexed = allStacks;
-                owner.harvest = allStacks.Length <= MaxStacks ? BuildIndex(allStacks) : null;
-            }
-            if (owner.harvest is not { } index) return;
-            ItemStack[] selected = Candidates(allStacks, index, (stack.Class, stack.Id));
+            ItemStack[] selected = owner.system.Detail?.Harvest(allStacks, stack) ?? allStacks;
             owner.harvestQueries++;
             owner.harvestPruned += allStacks.Length - selected.Length;
             allStacks = selected;
         }
         catch (Exception ex)
         {
-            owner.harvestFailed = true;
-            owner.system.Warn("harvest index disabled; using vanilla", ex);
+            owner.system.Warn("harvest index lookup failed; using vanilla for this page", ex);
         }
     }
 
@@ -104,82 +91,18 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
     private static bool IsHandbookSnapshot(ICoreClientAPI capi, ItemStack[] stacks) =>
         ReferenceEquals(stacks, ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallstacks"));
 
-    private static HarvestIndex? BuildIndex(ItemStack[] stacks)
+    internal static bool IsStaticHarvestBlock(Block block) =>
+        (block.GetType().Assembly == typeof(Block).Assembly || block.GetType().Assembly == typeof(BlockFruitTreeBranch).Assembly)
+        && block.Code.Domain is "game" or "survival";
+
+    internal static BlockDropItemStack[]? StaticHarvest(ItemStack source, Block block)
     {
-        Dictionary<(EnumItemClass, int), List<int>> byDrop = [];
-        List<int> uncertain = [];
-        Dictionary<Type, bool> defaultEquals = [];
-        HashSet<(EnumItemClass, int)> keys = [];
-        int links = 0;
-        for (int i = 0; i < stacks.Length; i++)
-        {
-            ItemStack source = stacks[i];
-            if (source.Block is not { } block) continue;
-            Type type = block.GetType();
-            if ((type.Assembly != typeof(Block).Assembly && type.Assembly != typeof(BlockFruitTreeBranch).Assembly)
-                || block.Code.Domain is not ("game" or "survival"))
-            {
-                uncertain.Add(i);
-                continue;
-            }
-            var harvest = block.GetBehavior<BlockBehaviorHarvestable>()?.harvestedStacks
-                ?? block.GetBehavior<BlockBehaviorFruitingBush>()?.harvestedStacks;
-            if (harvest == null && block is BlockFruitTreeBranch branch
-                && branch.TypeProps.TryGetValue(source.Attributes.GetString("type", "unknown"), out var props))
-                harvest = props.FruitStacks;
-            if (harvest == null) continue;
-
-            keys.Clear();
-            bool unknown = false;
-            foreach (var drop in harvest)
-            {
-                if (drop?.ResolvedItemstack is not { } stack) continue;
-                if (stack.Collectible == null || !HasDefaultEquals(stack.Collectible.GetType()))
-                {
-                    unknown = true;
-                    break;
-                }
-                keys.Add((stack.Class, stack.Id));
-            }
-            if (unknown)
-            {
-                uncertain.Add(i);
-                continue;
-            }
-            links += keys.Count;
-            if (links > MaxLinks) return null;
-            foreach (var key in keys)
-            {
-                if (!byDrop.TryGetValue(key, out var positions)) byDrop[key] = positions = [];
-                positions.Add(i);
-            }
-        }
-        var defaults = new ItemStack[uncertain.Count];
-        for (int i = 0; i < defaults.Length; i++) defaults[i] = stacks[uncertain[i]];
-        return new HarvestIndex(byDrop, uncertain, defaults);
-
-        bool HasDefaultEquals(Type type)
-        {
-            if (!defaultEquals.TryGetValue(type, out bool result))
-            {
-                result = AccessTools.Method(type, nameof(CollectibleObject.Equals), EqualsArgs)?.DeclaringType == typeof(CollectibleObject);
-                defaultEquals.Add(type, result);
-            }
-            return result;
-        }
-    }
-
-    private static ItemStack[] Candidates(ItemStack[] stacks, HarvestIndex index, (EnumItemClass, int) key)
-    {
-        if (!index.ByDrop.TryGetValue(key, out var certain)) return index.DefaultCandidates;
-        var result = new ItemStack[certain.Count + index.Uncertain.Count];
-        int a = 0, b = 0;
-        for (int i = 0; i < result.Length; i++)
-        {
-            bool takeCertain = b == index.Uncertain.Count || (a < certain.Count && certain[a] < index.Uncertain[b]);
-            result[i] = stacks[takeCertain ? certain[a++] : index.Uncertain[b++]];
-        }
-        return result;
+        var harvest = block.GetBehavior<BlockBehaviorHarvestable>()?.harvestedStacks
+            ?? block.GetBehavior<BlockBehaviorFruitingBush>()?.harvestedStacks;
+        if (harvest == null && block is BlockFruitTreeBranch branch
+            && branch.TypeProps.TryGetValue(source.Attributes.GetString("type", "unknown"), out var props))
+            return props.FruitStacks;
+        return harvest;
     }
 
     private static void ScanPrefix(ICoreClientAPI capi, ItemStack[] allStacks, out bool __state)
@@ -276,14 +199,12 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
 
     public void Reset()
     {
-        indexed = null;
-        harvest = null;
         world = null;
         player = null;
         drops.Clear();
         harvestQueries = harvestPruned = dropHits = dropMisses = 0;
     }
 
-    public string Stats() => $"harvest: {harvest?.ByDrop.Count ?? 0} keys, {harvestQueries:N0} queries, {harvestPruned:N0} scan candidates skipped; " +
+    public string Stats() => $"harvest: {harvestQueries:N0} queries, {harvestPruned:N0} scan candidates skipped; " +
         $"block drops: {drops.Count} entries, {dropHits:N0}/{dropHits + dropMisses:N0} hits ({(dropHits + dropMisses == 0 ? 0 : (double)dropHits / (dropHits + dropMisses)):P0})";
 }

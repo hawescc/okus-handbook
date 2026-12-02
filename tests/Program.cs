@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using HarmonyLib;
 using Vintagestory.API.Client;
+using Vintagestory.API.Common;
 using Vintagestory.API.Config;
 using Vintagestory.GameContent;
 
@@ -86,12 +87,226 @@ static class Program
                 if ((bool)filterType.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(filter)!)
                     throw new Exception($"ARL field {field} was not reset on LeaveWorld");
             Console.WriteLine("PASS ARL adapter lifecycle reset");
+            VerifyDetailPatches(mod);
+            VerifyWorkerRecipeResolution(mod);
+            VerifyRecipeRegistry(mod);
             return 0;
         }
         catch (Exception ex)
         {
-            Console.WriteLine("FAIL " + ex.Message);
+            Console.WriteLine("FAIL " + ex);
             return 1;
         }
+    }
+
+    static void VerifyDetailPatches(Assembly mod)
+    {
+        var type = mod.GetType("OkusHandbook.OkusDetail", true)!;
+        var behavior = typeof(CollectibleBehaviorHandbookTextAndExtraInfo);
+        var harmony = new Harmony("okushandbook-detail-test");
+        try
+        {
+            foreach (var (methodName, hookName, argumentField, selectors) in new[]
+            {
+                ("GetHandbookInfo", "OverviewScan", "InfoArgs", new[] { "OverviewCandidates" }),
+                ("addCreatedByInfo", "CreatedScans", "CreatedArgs", new[] { "ProcessingCandidates", "GridCandidates", "IsWorkerGridMatch", "CountClayVoxels", "KnappingRecipes", "ClayRecipes", "SmithingRecipes", "CookingRecipes" }),
+                ("addIngredientForInfo", "IngredientScan", "IngredientArgs", new[] { "IngredientCandidates", "KnappingRecipes", "ClayRecipes", "SmithingRecipes", "CookingRecipes", "BarrelRecipes" }),
+                ("BuildBarrelRecipesText", "BarrelScan", "BarrelArgs", new[] { "BarrelRecipes" })
+            })
+            {
+                var args = (Type[])type.GetField(argumentField, BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+                var method = AccessTools.DeclaredMethod(behavior, methodName, args);
+                var hook = AccessTools.DeclaredMethod(type, hookName);
+                harmony.Patch(method, transpiler: new HarmonyMethod(hook));
+                var rewritten = PatchProcessor.GetCurrentInstructions(method);
+                foreach (string selector in selectors)
+                    if (rewritten.Count(instruction => instruction.Calls(AccessTools.DeclaredMethod(type, selector))) != 1)
+                        throw new Exception($"{methodName} did not install exactly one call to {selector}");
+            }
+
+            var positions = AccessTools.DeclaredMethod(type, "Positions");
+            var groups = new Dictionary<long, int[]> { [-1] = [1, 4, 8], [5] = [0, 4, 10] };
+            var matched = (IEnumerable<int>)positions.Invoke(null, [groups, 5L])!;
+            var fallback = (IEnumerable<int>)positions.Invoke(null, [groups, 6L])!;
+            if (!matched.SequenceEqual(new[] { 0, 1, 4, 8, 10 }) || !fallback.SequenceEqual(groups[-1]))
+                throw new Exception("Detail candidates did not preserve vanilla order and uncertain candidates");
+
+            var dependencies = (MethodInfo[])type.GetField("Dependencies", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            if (dependencies.Any(method => method == null))
+                throw new Exception("A detail compatibility guard could not resolve its game method.");
+
+            var slideshowArgs = (Type[])type.GetField("SlideshowArgs", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            harmony.Patch(AccessTools.DeclaredMethod(typeof(SlideshowGridRecipeTextComponent), "MatchIngredients", slideshowArgs),
+                prefix: new HarmonyMethod(AccessTools.DeclaredMethod(type, "SlideshowPrefix")));
+
+            var profileType = mod.GetType("OkusHandbook.OkusDetailProfile", true)!;
+            var profile = Activator.CreateInstance(profileType, [new OkusHandbook.OkusHandbookSystem()])!;
+            var installProfile = AccessTools.DeclaredMethod(profileType, "Install");
+            try
+            {
+                installProfile.Invoke(profile, null);
+                var hotkey = AccessTools.DeclaredMethod(typeof(ModSystemSurvivalHandbook), "OnSurvivalHandbookHotkey", [typeof(KeyCombination)]);
+                if (!Harmony.GetPatchInfo(hotkey).Owners.Contains("okushandbook"))
+                    throw new Exception("The actual handbook hotkey did not receive a timing hook.");
+
+                var loadingType = mod.GetType("OkusHandbook.OkusDetailLoading", true)!;
+                var loading = Activator.CreateInstance(loadingType, [new OkusHandbook.OkusHandbookSystem()])!;
+                // remove the test owner so the compatibility check sees only the mod's own patches
+                harmony.UnpatchAll("okushandbook-detail-test");
+                if (Environment.GetEnvironmentVariable("OKUS_TEST_ARL") is { } arlPath)
+                    VerifyArlDetail(arlPath, type, dependencies);
+                if (Environment.GetEnvironmentVariable("OKUS_TEST_OVERHAUL") is { } path)
+                    VerifyOverhaulDetail(path, type, loading, behavior);
+                else AccessTools.DeclaredMethod(loadingType, "Install").Invoke(loading, null);
+                var opened = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.OnGuiOpened), []);
+                var rewritten = PatchProcessor.GetCurrentInstructions(opened);
+                foreach (string selector in new[] { "OpenOverview", "FilterOverview" })
+                    if (rewritten.Count(instruction => instruction.Calls(AccessTools.DeclaredMethod(loadingType, selector))) != 1)
+                        throw new Exception($"OnGuiOpened did not install exactly one call to {selector}.");
+                var infoArgs = (Type[])type.GetField("InfoArgs", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+                var info = AccessTools.DeclaredMethod(behavior, "GetHandbookInfo", infoArgs);
+                if (!Harmony.GetPatchInfo(info).Prefixes.Any(patch => patch.PatchMethod.Name == "HandbookInfoPrefix"))
+                    throw new Exception("The shared handbook detail method did not receive the staged loading hook.");
+            }
+            finally { new Harmony("okushandbook").UnpatchAll("okushandbook"); }
+            Console.WriteLine("PASS detail patches and profiling hooks apply to the installed game and candidate selection preserves vanilla order");
+        }
+        finally { harmony.UnpatchAll("okushandbook-detail-test"); }
+    }
+
+    static void VerifyOverhaulDetail(string path, Type detail, object loader, Type behavior)
+    {
+        var assembly = Assembly.LoadFrom(path);
+        var integration = assembly.GetType("CombatOverhaul.Integration.HandbookGroupedWeaponPatches", true)!;
+        var args = (Type[])detail.GetField("CreatedArgs", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var method = AccessTools.DeclaredMethod(behavior, "addCreatedByInfo", args);
+        var overhaul = new Harmony("OverhaulLib:Handbook");
+        try
+        {
+            overhaul.Patch(method, transpiler: new HarmonyMethod(AccessTools.DeclaredMethod(integration, "AddCreatedByInfoTranspiler")));
+            new Harmony("okushandbook").Patch(method, transpiler: new HarmonyMethod(AccessTools.DeclaredMethod(detail, "CreatedScans")));
+            var loading = loader.GetType();
+            AccessTools.DeclaredMethod(loading, "Install").Invoke(loader, null);
+            object?[] grouping = [null];
+            if (AccessTools.DeclaredMethod(detail, "SupportsCreatedBy").Invoke(null, grouping) is not true || !ReferenceEquals(grouping[0], assembly))
+                throw new Exception("The installed Overhaul recipe transpiler was not recognized.");
+            var groupedRecipes = detail.GetNestedType("GroupedRecipes", BindingFlags.NonPublic)!;
+            if (AccessTools.DeclaredMethod(groupedRecipes, "Resolve").Invoke(null, grouping) == null)
+                throw new Exception("Overhaul grouping methods could not be resolved.");
+            var pageType = integration.GetNestedType("CyclingWeaponHandbookPage", BindingFlags.NonPublic)!;
+            var page = RuntimeHelpers.GetUninitializedObject(pageType);
+            if (AccessTools.DeclaredMethod(loading, "IsItemPage").Invoke(null, [page]) is not true)
+                throw new Exception("The installed Overhaul item page was not recognized.");
+            var rewritten = PatchProcessor.GetCurrentInstructions(method);
+            foreach (var selector in new[] { "ProcessingCandidates", "GridCandidates", "IsWorkerGridMatch", "CountClayVoxels" })
+                if (rewritten.Count(instruction => instruction.Calls(AccessTools.DeclaredMethod(detail, selector))) != 1)
+                    throw new Exception($"{selector} did not survive the Overhaul transpiler.");
+            if (!rewritten.Any(instruction => instruction.Calls(AccessTools.DeclaredMethod(integration, "SatisfiesForGroupedHandbookPage"))))
+                throw new Exception("Overhaul's grouped matching was lost.");
+            Console.WriteLine("PASS installed Overhaul item pages and grouped matching work with Okus hooks");
+        }
+        finally { overhaul.UnpatchAll("OverhaulLib:Handbook"); }
+    }
+
+    static void VerifyArlDetail(string path, Type detail, MethodInfo[] dependencies)
+    {
+        var assembly = Assembly.LoadFrom(path);
+        var arl = new Harmony("attributerenderinglibrary");
+        MethodInfo? first = null;
+        try
+        {
+            foreach (var name in new[] { "GetCombustibleProperties", "GetGrindingProperties", "GetCrushingProperties", "GetTransitionableProperties", "GetTags" })
+            {
+                var target = dependencies.Single(method => method.Name == name);
+                first ??= target;
+                var type = assembly.GetType($"AttributeRenderingLibrary.HarmonyPatches.Properties.CollectibleObject_{name}_Patch", true)!;
+                arl.Patch(target, postfix: new HarmonyMethod(AccessTools.DeclaredMethod(type, "Postfix")));
+            }
+            var check = AccessTools.DeclaredMethod(detail, "IncompatibleDependency");
+            object?[] supplier = [null];
+            if (check.Invoke(null, supplier) != null ||
+                !ReferenceEquals(supplier[0], assembly.GetType("AttributeRenderingLibrary.IPropertiesSupplier")))
+                throw new Exception("The installed ARL property hooks still disabled the detail indexes.");
+            var unknown = new Harmony("unrecognized-property-mod");
+            try
+            {
+                unknown.Patch(first!, prefix: new HarmonyMethod(AccessTools.DeclaredMethod(typeof(Program), nameof(DummyPrefix))));
+                if (!ReferenceEquals(check.Invoke(null, supplier), first))
+                    throw new Exception("An unrecognized property hook was allowed through the compatibility check.");
+            }
+            finally { unknown.UnpatchAll("unrecognized-property-mod"); }
+            Console.WriteLine("PASS installed ARL property patches leave detail indexes enabled");
+        }
+        finally { arl.UnpatchAll("attributerenderinglibrary"); }
+    }
+
+    static void VerifyWorkerRecipeResolution(Assembly assembly)
+    {
+        var type = assembly.GetType("OkusHandbook.OkusGridMatch", true)!;
+        var stack = type.GetNestedType("StackFacts", BindingFlags.NonPublic)!;
+        var returned = type.GetNestedType("Returned", BindingFlags.NonPublic)!;
+        var recipe = type.GetNestedType("RecipeFacts", BindingFlags.NonPublic)!;
+        var target = Stack(7, 1, group: "item-group");
+        var plain = new GridRecipe();
+        var grouped = new GridRecipe();
+        var byproduct = new GridRecipe();
+        var uncertain = new GridRecipe();
+        var needsAttributes = new GridRecipe();
+        var rows = Array.CreateInstance(recipe, 6);
+        rows.SetValue(Row(plain, Stack(7, 0)), 0);
+        rows.SetValue(Row(new GridRecipe(), Stack(7, 2)), 1);
+        rows.SetValue(Row(uncertain, Stack(8, 0, vanilla: false)), 2);
+        rows.SetValue(Row(grouped, Stack(8, 0, group: "item-group")), 3);
+        rows.SetValue(Row(byproduct, null, Activator.CreateInstance(returned, [Stack(7, 0), Stack(8, 0)])!), 4);
+        rows.SetValue(Row(needsAttributes, Stack(7, 1)), 5);
+
+        var resolve = AccessTools.DeclaredMethod(type, "Resolve");
+        var result = Task.Run(() => resolve.Invoke(null, [rows, Enumerable.Range(0, rows.Length), target])!).GetAwaiter().GetResult();
+        var confirmed = (HashSet<GridRecipe>)result.GetType().GetProperty("Confirmed")!.GetValue(result)!;
+        var candidates = (int[])result.GetType().GetProperty("Candidates")!.GetValue(result)!;
+        if (!confirmed.SetEquals([plain, grouped, byproduct]) || !candidates.SequenceEqual(new[] { 0, 2, 3, 4, 5 }))
+            throw new Exception("Worker recipe matching lost a match, altered recipe order, or discarded a live match.");
+        Console.WriteLine("PASS worker resolves definite grid matches and retains live comparisons");
+
+        object Stack(long key, int? count, bool vanilla = true, string? group = null) =>
+            Activator.CreateInstance(stack, [key, count, vanilla, group])!;
+
+        object Row(GridRecipe value, object? output, params object[] byproducts)
+        {
+            var returns = Array.CreateInstance(returned, byproducts.Length);
+            for (int i = 0; i < byproducts.Length; i++) returns.SetValue(byproducts[i], i);
+            return Activator.CreateInstance(recipe, [value, output, returns])!;
+        }
+    }
+
+    static void VerifyRecipeRegistry(Assembly assembly)
+    {
+        var type = assembly.GetType("OkusHandbook.OkusRecipeLookup", true)!;
+        var facts = type.GetNestedType("Facts", BindingFlags.NonPublic)!;
+        var source = type.GetNestedType("Source`1", BindingFlags.NonPublic)!.MakeGenericType(typeof(CookingRecipe));
+        var row = type.GetNestedType("SourceFacts`1", BindingFlags.NonPublic)!.MakeGenericType(typeof(CookingRecipe));
+        List<CookingRecipe> recipes = [new(), new(), new()];
+        var capture = Activator.CreateInstance(source, [recipes, null])!;
+        var data = (Array)source.GetField("facts", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(capture)!;
+        data.SetValue(Activator.CreateInstance(row, [recipes[0], Activator.CreateInstance(facts, [3L, false, new long[] { 3 }])]), 0);
+        data.SetValue(Activator.CreateInstance(row, [recipes[1], Activator.CreateInstance(facts, [4L, false, new long[] { -2 }])]), 1);
+        data.SetValue(Activator.CreateInstance(row, [recipes[2], Activator.CreateInstance(facts, [null, true, null])]), 2);
+
+        var (matches, customMatches) = Task.Run(() =>
+        {
+            AccessTools.DeclaredMethod(source, "Index").Invoke(capture, null);
+            var resolve = AccessTools.DeclaredMethod(source, "Resolve");
+            return (resolve.Invoke(capture, [4L, -2L, false])!, resolve.Invoke(capture, [4L, -2L, true])!);
+        }).GetAwaiter().GetResult();
+        var select = AccessTools.DeclaredMethod(matches.GetType(), "Select");
+        var outputs = (List<CookingRecipe>)select.Invoke(matches, [recipes, false])!;
+        var inputs = (List<CookingRecipe>)select.Invoke(matches, [recipes, true])!;
+        var customInputs = (List<CookingRecipe>)select.Invoke(customMatches, [recipes, true])!;
+        if (!outputs.SequenceEqual(new[] { recipes[1], recipes[2] }) || !inputs.SequenceEqual(outputs) || !customInputs.SequenceEqual(recipes))
+            throw new Exception("Recipe registry lost eligible recipes or changed their order.");
+        recipes.Add(new CookingRecipe());
+        if (!ReferenceEquals(select.Invoke(matches, [recipes, false]), recipes))
+            throw new Exception("A modified recipe registry did not fall back to the live list.");
+        Console.WriteLine("PASS worker recipe registry preserves exact, wildcard, and live candidates");
     }
 }
