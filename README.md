@@ -35,7 +35,6 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
   "CacheDetailData": true,
   "ExperimentalProgressiveCompose": false,
   "ProgressiveComposeBatchSize": 64,
-  "AsyncCreatedRecipes": false,
   "DebugLogging": false,
   "DetailOptimizer": "okus"
 }
@@ -51,7 +50,6 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - `CacheDetailData` reuses candidate lists across page opens and allows disk reuse with `PersistentCaching` in single player
 - `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
 - `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active
-- `AsyncCreatedRecipes`: experimental option, default off, runs the cold `addCreatedByInfo` scan on a worker when the detail index is unavailable, then appends its components on the client thread
 - `DebugLogging`: extra patch/cache details in the client log
 - `DetailOptimizer`: `okus` or `optitime` detail handling
 

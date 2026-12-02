@@ -19,7 +19,6 @@ public sealed class OkusHandbookConfig
     public bool CacheDetailData { get; set; } = true;
     public bool ExperimentalProgressiveCompose { get; set; } = false;
     public int ProgressiveComposeBatchSize { get; set; } = 64;
-    public bool AsyncCreatedRecipes { get; set; } = false;
     public bool DebugLogging { get; set; } = false;
     public string DetailOptimizer { get; set; } = "okus";
 }
