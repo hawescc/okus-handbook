@@ -33,10 +33,18 @@ Restart after editing. Each feature can be disabled independently.
 - Additive Harmony patches, no transpilers or vanilla method rewrites.
 - Defers to other Harmony owners on the same handbook methods.
 - Integrates Attribute Rendering Library 3.2.0 by preserving its `IHandbookARL` exclusion check while running the filter at `Priority.First`; other ARL versions defer to ARL.
-- `DetailOptimizer` selects `okus` (default; removes OptiTime's handbook prefix and uses Okus detail patches) or `optitime` (leaves detail pages to OptiTime; enable its `HandbookOptimizations` setting).
 - Guide-cache hits are validated against live text, so asset patches are never overridden.
 - Does not persist item descriptions, command text, entity data, or rich text.
 - Only tested against 1.22.7. Direct page-text mutations need `/debug reloadhandbook` or a client restart.
+
+### Detail optimizer
+
+`DetailOptimizer` chooses who handles item detail pages, and applies when `ReverseIndexing` is enabled:
+
+- `"okus"` (default): Okus removes OptiTime's `com.zaldaryon.optitime` `GetHandbookInfo` prefix at startup and installs its own detail patches. Okus wins.
+- `"optitime"`: Okus leaves detail-page handling to OptiTime and only keeps its search optimization. OptiTime must have `"HandbookOptimizations": true` in `OptiTime.json`.
+
+Restart after changing it. Okus's detail path is narrower; switch to `"optitime"` if the remaining H-on-item stutter is still noticeable.
 
 ## Build and test
 
