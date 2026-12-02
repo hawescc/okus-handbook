@@ -1,6 +1,6 @@
 # Okus Handbook
 
-Client-side handbook performance mod for Vintage Story **1.22.7**. No server install.
+Client-side handbook performance mod for Vintage Story **1.22.7**.
 
 ## What it does
 
@@ -9,11 +9,10 @@ Client-side handbook performance mod for Vintage Story **1.22.7**. No server ins
 - Batches cancellation checks; configurable `BatchSize`.
 - Caches static guide text across sessions.
 - Indexes harvest and plain block-drop lookups for detail pages.
-- Every optimization has its own switch.
 
 ## Install
 
-Drop `dist/okushandbook_1.0.0.zip` into `Mods`; do not extract.
+Drop `dist/okushandbook_1.0.0.zip` into `Mods`.
 
 ## Config
 
@@ -38,8 +37,6 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`; do not extract.
 - `DebugLogging`: extra patch/cache details in the client log.
 - `DetailOptimizer`: `okus` or `optitime` detail handling.
 
-Restart after editing.
-
 ## Compatibility
 
 - Additive Harmony patches; no transpilers, no vanilla method rewrites.
@@ -52,14 +49,13 @@ Restart after editing.
 
 - `"okus"` (default): removes OptiTime's handbook prefix; Okus handles detail pages.
 - `"optitime"`: OptiTime handles detail pages; enable its `HandbookOptimizations`.
-- Applies only when `ReverseIndexing` is enabled.
-- Restart after changing; try `optitime` if `H` on an item still stutters.
+- Applies only when `ReverseIndexing` is enabled; try `optitime` if `H` on an item still stutters.
 
 ## Benchmark
 
 - Open the handbook, then `.okus benchmark`: vanilla vs Okus matcher on up to 4,000 live pages; prints % matcher CPU saved. Excludes GUI work.
 - `.okus reset-stats`, run searches, `.okus`: snapshot/worker/apply totals and coalesced requests.
-- A/B: set `"AsyncFiltering": false`, restart, repeat the same searches.
+- A/B: set `"AsyncFiltering": false` and repeat the same searches.
 
 ## Build
 
