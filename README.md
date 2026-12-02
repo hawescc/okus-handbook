@@ -4,7 +4,7 @@ Client-only mod for Vintage Story **1.22.7**. No server install or changes to ga
 
 ## Build
 
-Run `./.dotnet/dotnet.exe build -c Release` from the repository root, or run `powershell -ExecutionPolicy Bypass -File build.ps1` to build and package. If the game is installed elsewhere, pass `-VintageStoryPath "C:\path\to\game"` to the script or `-p:VintageStoryPath=...` to `dotnet build`. The script prefers the local SDK if present; otherwise it uses the .NET 10 SDK on `PATH`. The ZIP contains only `modinfo.json` and `HandbookPerf.dll`; Harmony is provided by the game.
+Run `./.dotnet/dotnet.exe build -c Release` from the repository root, or run `powershell -ExecutionPolicy Bypass -File build.ps1` to build and package. Run the headless cache regression with `./.dotnet/dotnet.exe run --project tests -c Release`. If the game is installed elsewhere, pass `-VintageStoryPath "C:\path\to\game"` to the script or `-p:VintageStoryPath=...` to `dotnet build`. The script prefers the local SDK if present; otherwise it uses the .NET 10 SDK on `PATH`. The ZIP contains only `modinfo.json` and `HandbookPerf.dll`; Harmony is provided by the game.
 
 ## Config
 
@@ -23,7 +23,7 @@ The mod creates `<game data>/ModConfig/handbookperf.json` on first run. Restart 
 
 - `AsyncFiltering`: runs search matching and sorting off the client thread. It reuses the built-in page snapshot across searches and refreshes custom page data on the client thread. Only the latest search can update the list. Disable it for vanilla synchronous search.
 - `BatchFiltering`: checks for a newer request between chunks when async filtering is enabled. Off scans in one pass. `BatchSize` is clamped to 1–8,192.
-- `PersistentCaching`: caches shipped, localized guide search text by page code and category under `<game data>/ModData/HandbookPerf/guide-corpus.json`. Matching entries are reused without recomputing the live text. Item, command, meal, and tutorial pages are read live when the snapshot is built and are never persisted; patched or modded page types are refreshed on every search. The cache is bounded and rebuilt when its fingerprint changes; it does not store generated item descriptions, command text, entity data, or rich text. It does not replace vanilla page construction.
+- `PersistentCaching`: caches shipped, localized guide search text by page code and category under `<game data>/ModData/HandbookPerf/guide-corpus.json`. Every cache hit is checked against the live page text, so asset patches and `TriggerOnInitCustomPages` changes are never overridden. Item, command, meal, and tutorial pages are read live when the snapshot is built and are never persisted; patched or modded page types are refreshed on every search. The cache is bounded and rebuilt when its fingerprint changes; it does not store generated item descriptions, command text, entity data, or rich text. It does not replace vanilla page construction.
 - `ReverseIndexing`: narrows harvest-source candidates and caches eligible plain block drops in memory. Keeps vanilla matching, eligibility, and rendering. Off skips both detail-page optimizations.
 - `DebugLogging`: enables verbose patch/cache and exception details. Basic timing and hit counters remain available either way.
 

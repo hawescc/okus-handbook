@@ -201,10 +201,9 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         string? pageCategory = page.CategoryCode;
         if ((live && category != null && pageCategory != category) || page.IsDuplicate)
             return new Entry(page, pageCategory, true, "", "", 0);
-        if (!live && page.GetType() == typeof(GuiHandbookTextPage)
-            && mod.Corpus?.TryGet((GuiHandbookTextPage)page, out var cached) == true)
-            return new Entry(page, pageCategory, false, cached.Title ?? "", cached.Text ?? "", 1f + page.SearchWeightOffset);
         PageText text = page.GetPageText();
+        if (!live && page.GetType() == typeof(GuiHandbookTextPage))
+            text = mod.Corpus?.Reuse((GuiHandbookTextPage)page, text) ?? text;
         return new Entry(page, pageCategory, false, text.Title ?? "", text.Text ?? "", 1f + page.SearchWeightOffset);
     }
 

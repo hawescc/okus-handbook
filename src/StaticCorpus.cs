@@ -147,19 +147,18 @@ internal sealed class StaticCorpus(HandbookPerfSystem mod)
         }
     }
 
-    public bool TryGet(GuiHandbookTextPage page, out PageText text)
+    public PageText Reuse(GuiHandbookTextPage page, PageText live)
     {
-        text = default;
         string code = page.PageCode;
         if (guides == null || loadedLocale != Lang.CurrentLocale || string.IsNullOrEmpty(code)
-            || !guides.TryGetValue(code, out var cached) || cached.Category != page.CategoryCode)
+            || !guides.TryGetValue(code, out var cached) || cached.Category != page.CategoryCode
+            || cached.Title != live.Title || cached.Text != live.Text)
         {
             misses++;
-            return false;
+            return live;
         }
         hits++;
-        text = new PageText { Title = cached.Title, Text = cached.Text };
-        return true;
+        return new PageText { Title = cached.Title, Text = cached.Text };
     }
 
     private void Disable(Exception ex)
