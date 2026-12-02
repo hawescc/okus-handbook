@@ -89,7 +89,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             && mod.Patch(DialogType, nameof(GuiDialogHandbook.Dispose), [], hooks, nameof(DialogChanged))
             && mod.Patch(DialogType, "loadEntries", [], hooks, nameof(DialogChanged))
             && mod.Patch(BehaviorType, nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo),
-                OkusDetail.InfoArgs, hooks, nameof(HandbookInfoPrefix));
+                OkusDetail.InfoArgs, hooks, nameof(HandbookInfoPrefix), priority: Priority.First);
         if (enabled && OverviewComposer != null &&
             mod.Patch(typeof(ModSystemSurvivalHandbook), "OnSurvivalHandbookHotkey", [typeof(KeyCombination)], hooks,
                 nameof(EnterHotkey), finalizer: nameof(ExitHotkey)))
@@ -170,7 +170,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         if (owner is not { enabled: true, synchronousFallback: false, composing: GuiDialogSurvivalHandbook dialog }
             || ActivePage(dialog) is not { } page) return true;
 
-        if (!IsItemPage(page) || __instance.GetType() != BehaviorType || !Safe(Info, Init, OnCompose)
+        if (!IsItemPage(page) || __instance.GetType() != BehaviorType || !Safe(Init, OnCompose)
             || allStacks == null || inSlot.Itemstack == null)
         {
             owner.bypassed++;
@@ -200,7 +200,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static bool IsItemPage(GuiHandbookPage page)
     {
         var type = page.GetType();
-        return type == PageType ||
+        return page is GuiHandbookItemStackPage ||
             type.FullName == "CombatOverhaul.Integration.HandbookGroupedWeaponPatches+CyclingWeaponHandbookPage" &&
             type.Assembly.GetName().Name == "OverhaullibLegacyCompat";
     }

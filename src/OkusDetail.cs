@@ -58,7 +58,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private static readonly MethodInfo BehaviorLookup = Base("GetBehavior", typeof(CollectibleBehavior[]), typeof(Type), typeof(bool));
     private static readonly FieldInfo FluxTag = AccessTools.Field(Behavior, "fluxTag");
     private static readonly MethodInfo[] Dependencies = [
-        Info, EqualsStack, Satisfies, Drops, Combustible, Grinding, Crushing, Transition, Tags, IngredientMatch,
+        EqualsStack, Satisfies, Drops, Combustible, Grinding, Crushing, Transition, Tags, IngredientMatch,
         InterfaceLookup, BehaviorLookup,
         AccessTools.PropertyGetter(typeof(ItemStack), nameof(ItemStack.ItemAttributes)),
         AccessTools.Method(typeof(ItemStack), nameof(ItemStack.Equals), [typeof(IWorldAccessor), typeof(ItemStack), typeof(string[])]),
@@ -155,6 +155,12 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     public void Install()
     {
         var hooks = typeof(OkusDetail);
+        try
+        {
+            if (Info != null)
+                new Harmony(OkusHandbookSystem.Id).Unpatch(Info, HarmonyPatchType.Prefix, "com.zaldaryon.optitime");
+        }
+        catch (Exception ex) { mod.Debug("no OptiTime handbook prefix to remove: " + ex.Message); }
         mod.Patch(Behavior, "GetHandbookInfo", InfoArgs, hooks, transpiler: nameof(OverviewScan));
         mod.Patch(Behavior, "addCreatedByInfo", CreatedArgs, hooks, transpiler: nameof(CreatedScans));
         mod.Patch(Behavior, "addIngredientForInfo", IngredientArgs, hooks, transpiler: nameof(IngredientScan));
@@ -222,7 +228,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                     unavailable = "too many sources";
                 Type? arlSupplier = null;
                 if (unavailable == null && IncompatibleDependency(out arlSupplier) is { } patched)
-                    unavailable = $"foreign patch on {patched.DeclaringType?.Name}.{patched.Name}";
+                    unavailable = $"foreign patch on {patched.DeclaringType?.Name}.{patched.Name} ({string.Join(", ", Harmony.GetPatchInfo(patched)?.Owners ?? [])})";
                 else if (Dependencies.Any(method => method == null))
                     unavailable = "game method missing";
                 if (unavailable != null)
