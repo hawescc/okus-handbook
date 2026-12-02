@@ -35,6 +35,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
   "CacheDetailData": true,
   "ExperimentalProgressiveCompose": false,
   "ProgressiveComposeBatchSize": 64,
+  "AsyncCreatedRecipes": false,
   "DebugLogging": false,
   "DetailOptimizer": "okus"
 }
@@ -50,6 +51,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - `CacheDetailData` reuses candidate lists across page opens and allows disk reuse with `PersistentCaching` in single player
 - `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
 - `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active
+- `AsyncCreatedRecipes`: experimental option, default off, runs the cold `addCreatedByInfo` scan on a worker when the detail index is unavailable, then appends its components on the client thread
 - `DebugLogging`: extra patch/cache details in the client log
 - `DetailOptimizer`: `okus` or `optitime` detail handling
 
@@ -59,6 +61,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - Defers to other Harmony owners on shared handbook methods
 - Stages grouped weapon pages from OverhaulLib Legacy Compat and preserves its grouped recipe matching
 - Attribute Rendering Library 3.2.0 supported, with variant filtering and live property suppliers preserved
+- Astro's Handbook Loading Fix empty-search patch is recognized, so its vanilla empty-search optimization and Okus async filtering can coexist
 - Built for 1.22.7, 1.23 untested
 - Indexes refresh on handbook reload, world changes, and recipe collection changes, use `/debug reloadhandbook` after a mod edits existing registry entries in place
 

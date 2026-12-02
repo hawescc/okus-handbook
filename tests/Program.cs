@@ -87,6 +87,7 @@ static class Program
                 if ((bool)filterType.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(filter)!)
                     throw new Exception($"ARL field {field} was not reset on LeaveWorld");
             Console.WriteLine("PASS ARL adapter lifecycle reset");
+            VerifyAstroCompatibility(mod);
             VerifyRepeatedComposeGuard(mod);
             VerifyDetailPatches(mod);
             VerifyWorkerRecipeResolution(mod);
@@ -98,6 +99,26 @@ static class Program
             Console.WriteLine("FAIL " + ex);
             return 1;
         }
+    }
+
+    static void VerifyAstroCompatibility(Assembly mod)
+    {
+        var target = AccessTools.DeclaredMethod(typeof(GuiDialog), nameof(GuiDialog.CountMatches),
+            [typeof(string), typeof(System.Text.RegularExpressions.Regex)]);
+        var prefix = AccessTools.DeclaredMethod(typeof(AstrosHandbookLoadingFix.HandbookEmptySearchPatch), "Prefix");
+        var harmony = new Harmony("astroshandbookloadingfix");
+        try
+        {
+            harmony.Patch(target, new HarmonyMethod(prefix));
+            var filterType = mod.GetType("OkusHandbook.OkusFilter", true)!;
+            var filter = Activator.CreateInstance(filterType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, new object[] { new OkusHandbook.OkusHandbookSystem() }, null)!;
+            var useVanilla = (bool)AccessTools.DeclaredMethod(filterType, "UseVanilla")!.Invoke(filter, null)!;
+            if (useVanilla)
+                throw new Exception("Astro's empty-search patch disabled Okus async filtering.");
+            Console.WriteLine("PASS Astro empty-search patch leaves Okus async filtering enabled");
+        }
+        finally { harmony.UnpatchAll("astroshandbookloadingfix"); }
     }
 
     static void VerifyRepeatedComposeGuard(Assembly mod)

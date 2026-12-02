@@ -104,7 +104,8 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
     private bool UseVanilla()
     {
         if (Target == null || RegexFactory == null || MatchCount == null
-            || OkusHandbookSystem.HasForeignPatches(RegexFactory) || OkusHandbookSystem.HasForeignPatches(MatchCount))
+            || OkusHandbookSystem.HasForeignPatches(RegexFactory)
+            || (OkusHandbookSystem.HasForeignPatches(MatchCount) && !OnlyAstroEmptySearchPatch()))
         {
             arlActive = false;
             return true;
@@ -121,6 +122,24 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
             mod.Debug("Attribute Rendering Library 3.2.0 filter integration active");
         }
         return !arlActive;
+    }
+
+    private static bool OnlyAstroEmptySearchPatch()
+    {
+        var info = Harmony.GetPatchInfo(MatchCount!);
+        if (info == null) return false;
+        bool saw = false;
+        foreach (var patch in info.Prefixes)
+        {
+            if (patch.owner == OkusHandbookSystem.Id) continue;
+            var method = patch.PatchMethod;
+            if (patch.owner != "astroshandbookloadingfix" || method.Name != "Prefix" ||
+                method.DeclaringType?.FullName != "AstrosHandbookLoadingFix.HandbookEmptySearchPatch") return false;
+            saw = true;
+        }
+        foreach (var patch in info.Postfixes.Concat(info.Transpilers).Concat(info.Finalizers))
+            if (patch.owner != OkusHandbookSystem.Id) return false;
+        return saw;
     }
 
     private ArlCompat? Arl

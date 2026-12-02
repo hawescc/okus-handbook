@@ -67,8 +67,11 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public readonly List<ItemStack> Anvils = [];
         public readonly List<ItemStack> BreakBlocks = [];
         public IEnumerator<string>? Steps;
+        public Task<CreatedSection>? CreatedTask;
         public RichTextComponentBase[]? Result;
     }
+
+    private sealed record CreatedSection(List<RichTextComponentBase> Components, bool HaveText) { }
 
     private static MethodInfo Section(string name) => AccessTools.DeclaredMethod(BehaviorType, name);
     private static OkusDetailLoading? Owner => OkusHandbookSystem.Current?.DetailLoading;
@@ -285,6 +288,25 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             Stopwatch.GetElapsedTime(composeStart).TotalMilliseconds);
     }
 
+    private Task<CreatedSection> StartCreated(Pending job, ICoreClientAPI api, ItemStack[] stacks,
+        ActionConsumable<string> open, ItemStack stack, float top, List<ItemStack> containers,
+        List<ItemStack> fuels, List<ItemStack> molds, List<ItemStack> anvils, bool haveText)
+    {
+        var localStacks = (ItemStack[])stacks.Clone();
+        var localContainers = new List<ItemStack>(containers);
+        var localFuels = new List<ItemStack>(fuels);
+        var localMolds = new List<ItemStack>(molds);
+        var localAnvils = new List<ItemStack>(anvils);
+        return Task.Run(() =>
+        {
+            var components = new List<RichTextComponentBase>();
+            bool result = (bool)Created.Invoke(job.Behavior,
+                [api, localStacks, open, stack, components, top,
+                    localContainers, localFuels, localMolds, localAnvils, haveText])!;
+            return new CreatedSection(components, result);
+        });
+    }
+
     private IEnumerable<string> Generate(Pending job, ItemStack[] candidates)
     {
         var api = job.Api;
@@ -341,8 +363,21 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         yield return "processors";
         haveText = Test(Ingredient, api, stacks, open, stack, components, top, containers, fuels, molds, haveText);
         yield return "ingredient recipes";
-        Test(Created, api, stacks, open, stack, components, top, containers, fuels, molds, anvils, haveText);
-        yield return "creation recipes";
+        if (mod.Config.AsyncCreatedRecipes && mod.Detail?.HasIndex(stacks) != true)
+        {
+            job.CreatedTask ??= StartCreated(job, api, stacks, open, stack, top,
+                containers, fuels, molds, anvils, haveText);
+            while (!job.CreatedTask.IsCompleted) yield return "creation recipes";
+            var created = job.CreatedTask.GetAwaiter().GetResult();
+            components.AddRange(created.Components);
+            haveText = created.HaveText;
+            yield return "creation recipes";
+        }
+        else
+        {
+            Test(Created, api, stacks, open, stack, components, top, containers, fuels, molds, anvils, haveText);
+            yield return "creation recipes";
+        }
         Extra.Invoke(job.Behavior, [api, stack, components, top]);
         Eaten.Invoke(job.Behavior, [api, stack, components, top]);
         yield return "extra sections";
