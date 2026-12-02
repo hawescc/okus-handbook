@@ -129,6 +129,7 @@ internal sealed class OkusProgressive(OkusHandbookSystem mod)
     }
 
     private static bool RenderPrefix(GuiElementRichtext __instance) =>
+        Owner is not { enabled: true } ||
         !(__instance.HalfComposed && __instance.richtTextTexture?.TextureId is null or 0);
 
     private static void Rendered(GuiDialogHandbook __instance) => Owner?.Progress();
