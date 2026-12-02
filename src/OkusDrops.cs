@@ -40,11 +40,22 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
 
     public void Install()
     {
+        if (string.Equals(system.Config.DetailOptimizer, "optitime", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!OptiTimeHandbookEnabled(system.Api))
+                system.Debug("OptiTime detail optimizer selected, but its HandbookOptimizations setting is disabled");
+            return;
+        }
         var behavior = typeof(CollectibleBehaviorHandbookTextAndExtraInfo);
         var hooks = typeof(OkusDrops);
+        try
+        {
+            if (InfoMethod != null)
+                new Harmony(OkusHandbookSystem.Id).Unpatch(InfoMethod, HarmonyPatchType.Prefix, "com.zaldaryon.optitime");
+        }
+        catch (Exception ex) { system.Debug("no OptiTime handbook prefix to remove: " + ex.Message); }
         system.Patch(behavior, "addObtainedThroughInfo", HarvestArgs, hooks, nameof(HarvestPrefix));
-        if (!OptiTimeHandbookEnabled(system.Api)
-            && system.Patch(behavior, nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo), InfoArgs, hooks, nameof(ScanPrefix), finalizer: nameof(ScanFinalizer)))
+        if (system.Patch(behavior, nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo), InfoArgs, hooks, nameof(ScanPrefix), finalizer: nameof(ScanFinalizer)))
             system.Patch(typeof(Block), nameof(Block.GetDropsForHandbook), DropsArgs, hooks, nameof(DropsPrefix), nameof(DropsPostfix));
     }
 

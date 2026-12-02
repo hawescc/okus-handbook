@@ -14,6 +14,7 @@ public sealed class OkusHandbookConfig
     public bool PersistentCaching { get; set; } = true;
     public bool ReverseIndexing { get; set; } = true;
     public bool DebugLogging { get; set; } = false;
+    public string DetailOptimizer { get; set; } = "okus";
 }
 
 public sealed class OkusHandbookSystem : ModSystem
@@ -57,6 +58,7 @@ public sealed class OkusHandbookSystem : ModSystem
             Warn("could not read or write the config; using defaults", ex);
         }
         Config.BatchSize = Math.Clamp(Config.BatchSize, 1, 8192);
+        Config.DetailOptimizer = string.Equals(Config.DetailOptimizer, "optitime", StringComparison.OrdinalIgnoreCase) ? "optitime" : "okus";
     }
 
     private void RegisterCommand()
