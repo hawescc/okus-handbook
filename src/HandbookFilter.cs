@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using Vintagestory.API.Client;
+using Vintagestory.API.Common;
 using Vintagestory.API.Config;
 using Vintagestory.GameContent;
 
@@ -23,6 +24,8 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
     private ConditionalWeakTable<GuiDialogHandbook, State> states = new();
     private int worldEpoch, dispatchFailed;
     private long applied, coalesced, snapshotTicks, workerTicks, applyTicks;
+    private ArlCompat? arl;
+    private bool arlInitialized, arlActive, arlLogged;
 
     private sealed class State
     {
@@ -50,9 +53,8 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         RuntimeHelpers.RunClassConstructor(typeof(HandbookFilter).TypeHandle);
         bool reload = mod.Patch(type, "loadEntries", Type.EmptyTypes, typeof(HandbookFilter), nameof(ReloadPrefix));
         bool dispose = mod.Patch(type, nameof(GuiDialogHandbook.Dispose), Type.EmptyTypes, typeof(HandbookFilter), nameof(DisposePrefix));
-        mod.Patch(type, nameof(GuiDialogHandbook.OnGuiOpened), Type.EmptyTypes, typeof(HandbookFilter), nameof(OpenedPrefix));
         bool recover = mod.Patch(type, nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)], typeof(HandbookFilter), nameof(RenderPrefix));
-        if (reload && dispose && recover) mod.Patch(type, nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes, typeof(HandbookFilter), nameof(FilterPrefix));
+        if (reload && dispose && recover) mod.Patch(type, nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes, typeof(HandbookFilter), nameof(FilterPrefix), priority: Priority.First);
     }
 
     private static bool FilterPrefix(GuiDialogHandbook __instance) =>
@@ -63,9 +65,6 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
 
     private static void DisposePrefix(GuiDialogHandbook __instance) =>
         HandbookPerfSystem.Current?.Filter?.Invalidate(__instance, disposing: true);
-
-    private static void OpenedPrefix(GuiDialogHandbook __instance) =>
-        HandbookPerfSystem.Current?.Filter?.Invalidate(__instance, disposing: false);
 
     private static void RenderPrefix(GuiDialogHandbook __instance)
     {
@@ -92,9 +91,113 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         Volatile.Write(ref dispatchFailed, 0);
     }
 
-    private static bool UseVanilla() => Target == null || RegexFactory == null || MatchCount == null
-        || HandbookPerfSystem.HasForeignPatches(Target) || HandbookPerfSystem.HasForeignPatches(RegexFactory)
-        || HandbookPerfSystem.HasForeignPatches(MatchCount);
+    private bool UseVanilla()
+    {
+        if (Target == null || RegexFactory == null || MatchCount == null
+            || HandbookPerfSystem.HasForeignPatches(RegexFactory) || HandbookPerfSystem.HasForeignPatches(MatchCount))
+        {
+            arlActive = false;
+            return true;
+        }
+        if (!HandbookPerfSystem.HasForeignPatches(Target))
+        {
+            arlActive = false;
+            return false;
+        }
+        arlActive = Arl != null && OnlyArlFilterPatches();
+        if (arlActive && !arlLogged)
+        {
+            arlLogged = true;
+            mod.Debug("Attribute Rendering Library 3.2.0 filter integration active");
+        }
+        return !arlActive;
+    }
+
+    private ArlCompat? Arl
+    {
+        get
+        {
+            if (!arlInitialized)
+            {
+                arlInitialized = true;
+                arl = ArlCompat.TryCreate(mod.Api);
+            }
+            return arl;
+        }
+    }
+
+    private static bool OnlyArlFilterPatches()
+    {
+        var info = Harmony.GetPatchInfo(Target!);
+        if (info == null) return false;
+        bool sawArl = false;
+        foreach (var patch in info.Prefixes)
+        {
+            if (patch.owner == HandbookPerfSystem.Id) continue;
+            if (patch.PatchMethod is not { } method || !IsArlFilterPatch(method)) return false;
+            sawArl = true;
+        }
+        foreach (var patch in info.Postfixes)
+            if (patch.owner != HandbookPerfSystem.Id) return false;
+        foreach (var patch in info.Transpilers)
+            if (patch.owner != HandbookPerfSystem.Id) return false;
+        foreach (var patch in info.Finalizers)
+            if (patch.owner != HandbookPerfSystem.Id) return false;
+        return sawArl;
+    }
+
+    private static bool IsArlFilterPatch(MethodInfo method) =>
+        method.DeclaringType?.Assembly.GetName().Name == "AttributeRenderingLibrary"
+        && method.DeclaringType?.Name == "GuiDialogHandbook_FilterItems_Patch";
+
+    private sealed class ArlCompat
+    {
+        private readonly MethodInfo lookup;
+        private readonly MethodInfo exclude;
+        private readonly Dictionary<CollectibleObject, System.Func<ItemStack, bool>?> checks = new(ReferenceEqualityComparer.Instance);
+
+        private ArlCompat(MethodInfo lookup, MethodInfo exclude)
+        {
+            this.lookup = lookup;
+            this.exclude = exclude;
+        }
+
+        public static ArlCompat? TryCreate(ICoreClientAPI api)
+        {
+            try
+            {
+                if (api.ModLoader.GetMod("attributerenderinglibrary")?.Info.Version != "3.2.0") return null;
+                Type? iface = AccessTools.TypeByName("AttributeRenderingLibrary.IHandbookARL");
+                if (iface == null) return null;
+                MethodInfo? lookup = typeof(CollectibleObject).GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                    .FirstOrDefault(m => m.Name == "GetCollectibleInterface" && m.IsGenericMethodDefinition && m.GetParameters().Length == 0)
+                    ?.MakeGenericMethod(iface);
+                MethodInfo? exclude = iface.GetMethod("ExcludeFromHandbookSearch", [typeof(ItemStack)]);
+                return lookup == null || exclude == null ? null : new ArlCompat(lookup, exclude);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public bool Excludes(GuiHandbookPage page)
+        {
+            if (page is not GuiHandbookItemStackPage item || item.Stack?.Collectible is not { } collectible) return false;
+            if (!checks.TryGetValue(collectible, out System.Func<ItemStack, bool>? check))
+            {
+                object? handler = lookup.Invoke(collectible, null);
+                if (handler == null) check = null;
+                else
+                {
+                    try { check = (System.Func<ItemStack, bool>)exclude.CreateDelegate(typeof(System.Func<ItemStack, bool>), handler); }
+                    catch { check = stack => (bool)exclude.Invoke(handler, [stack])!; }
+                }
+                checks[collectible] = check;
+            }
+            return check?.Invoke(item.Stack) ?? false;
+        }
+    }
 
     private bool Request(GuiDialogHandbook dialog)
     {
@@ -205,7 +308,7 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
     private Entry CaptureEntry(GuiHandbookPage page, string? category, bool live)
     {
         string? pageCategory = page.CategoryCode;
-        if ((live && category != null && pageCategory != category) || page.IsDuplicate)
+        if ((arlActive && Arl?.Excludes(page) == true) || (live && category != null && pageCategory != category) || page.IsDuplicate)
             return new Entry(page, pageCategory, true, "", "", 0);
         PageText text = page.GetPageText();
         if (!live && page.GetType() == typeof(GuiHandbookTextPage))

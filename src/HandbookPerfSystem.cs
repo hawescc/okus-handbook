@@ -93,7 +93,7 @@ public sealed class HandbookPerfSystem : ModSystem
         Corpus?.Forget();
     }
 
-    internal bool Patch(Type targetType, string method, Type[] args, Type hooks, string? prefix = null, string? postfix = null, string? finalizer = null)
+    internal bool Patch(Type targetType, string method, Type[] args, Type hooks, string? prefix = null, string? postfix = null, string? finalizer = null, int priority = Priority.Last)
     {
         try
         {
@@ -109,7 +109,7 @@ public sealed class HandbookPerfSystem : ModSystem
         }
 
         HarmonyMethod? Hook(string? name) => name == null ? null : new HarmonyMethod(
-            AccessTools.DeclaredMethod(hooks, name) ?? throw new MissingMethodException(hooks.FullName, name), Priority.Last);
+            AccessTools.DeclaredMethod(hooks, name) ?? throw new MissingMethodException(hooks.FullName, name), priority);
     }
 
     internal static bool HasForeignPatches(MethodBase method)
