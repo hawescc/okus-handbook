@@ -38,8 +38,6 @@ Restart after editing. Each feature can be disabled independently.
 
 ## Build and test
 
-`./.dotnet/dotnet.exe build -c Release`
+`dotnet build -c Release`
 
-`powershell -ExecutionPolicy Bypass -File build.ps1`
-
-`./.dotnet/dotnet.exe run --project tests -c Release`
+`dotnet run --project tests -c Release`
