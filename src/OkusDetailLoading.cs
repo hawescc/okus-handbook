@@ -255,12 +255,14 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
             var data = request.Candidates.GetAwaiter().GetResult();
             request.Steps ??= Generate(request, data.Overview).GetEnumerator();
-            long start = Stopwatch.GetTimestamp();
-            if (mod.Detail?.RunStep(data, request.Steps) ?? request.Steps.MoveNext())
+            long frameStart = Stopwatch.GetTimestamp();
+            while (true)
             {
+                long start = Stopwatch.GetTimestamp();
+                if (!(mod.Detail?.RunStep(data, request.Steps) ?? request.Steps.MoveNext())) break;
                 string step = request.Steps.Current;
                 peakSteps[step] = Math.Max(peakSteps.GetValueOrDefault(step), Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-                return;
+                if (Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds >= 4) return;
             }
         }
         catch (Exception ex)
