@@ -50,6 +50,7 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         RuntimeHelpers.RunClassConstructor(typeof(HandbookFilter).TypeHandle);
         bool reload = mod.Patch(type, "loadEntries", Type.EmptyTypes, typeof(HandbookFilter), nameof(ReloadPrefix));
         bool dispose = mod.Patch(type, nameof(GuiDialogHandbook.Dispose), Type.EmptyTypes, typeof(HandbookFilter), nameof(DisposePrefix));
+        mod.Patch(type, nameof(GuiDialogHandbook.OnGuiOpened), Type.EmptyTypes, typeof(HandbookFilter), nameof(OpenedPrefix));
         bool recover = mod.Patch(type, nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)], typeof(HandbookFilter), nameof(RenderPrefix));
         if (reload && dispose && recover) mod.Patch(type, nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes, typeof(HandbookFilter), nameof(FilterPrefix));
     }
@@ -62,6 +63,9 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
 
     private static void DisposePrefix(GuiDialogHandbook __instance) =>
         HandbookPerfSystem.Current?.Filter?.Invalidate(__instance, disposing: true);
+
+    private static void OpenedPrefix(GuiDialogHandbook __instance) =>
+        HandbookPerfSystem.Current?.Filter?.Invalidate(__instance, disposing: false);
 
     private static void RenderPrefix(GuiDialogHandbook __instance)
     {
