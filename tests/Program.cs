@@ -75,6 +75,17 @@ static class Program
             if (!(bool)hasForeign.Invoke(null, new object[] { dummy })!)
                 throw new Exception("foreign Harmony patch was not detected");
             Console.WriteLine("PASS foreign Harmony patch is detected; own patch is not");
+
+            Type filterType = mod.GetType("HandbookPerf.HandbookFilter", true)!;
+            object filter = Activator.CreateInstance(filterType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, new object[] { new HandbookPerf.HandbookPerfSystem() }, null)!;
+            foreach (string field in new[] { "arlInitialized", "arlActive", "arlLogged" })
+                filterType.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(filter, true);
+            filterType.GetMethod("LeaveWorld", BindingFlags.Instance | BindingFlags.Public)!.Invoke(filter, null);
+            foreach (string field in new[] { "arlInitialized", "arlActive", "arlLogged" })
+                if ((bool)filterType.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(filter)!)
+                    throw new Exception($"ARL field {field} was not reset on LeaveWorld");
+            Console.WriteLine("PASS ARL adapter lifecycle reset");
             return 0;
         }
         catch (Exception ex)

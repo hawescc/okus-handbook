@@ -82,6 +82,7 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         state.Pending = false;
         state.Source = null;
         state.Disposed |= disposing;
+        if (!disposing) ResetArl();
     }
 
     public void LeaveWorld()
@@ -89,6 +90,15 @@ internal sealed class HandbookFilter(HandbookPerfSystem mod)
         Interlocked.Increment(ref worldEpoch);
         states = new();
         Volatile.Write(ref dispatchFailed, 0);
+        ResetArl();
+    }
+
+    private void ResetArl()
+    {
+        arl = null;
+        arlInitialized = false;
+        arlActive = false;
+        arlLogged = false;
     }
 
     private bool UseVanilla()
