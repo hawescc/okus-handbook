@@ -87,6 +87,7 @@ static class Program
                 if ((bool)filterType.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(filter)!)
                     throw new Exception($"ARL field {field} was not reset on LeaveWorld");
             Console.WriteLine("PASS ARL adapter lifecycle reset");
+            VerifyRepeatedComposeGuard(mod);
             VerifyDetailPatches(mod);
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
@@ -96,6 +97,47 @@ static class Program
         {
             Console.WriteLine("FAIL " + ex);
             return 1;
+        }
+    }
+
+    static void VerifyRepeatedComposeGuard(Assembly mod)
+    {
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var current = systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        var progressive = systemType.GetProperty("Progressive", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+        var progressiveType = mod.GetType("OkusHandbook.OkusProgressive", true)!;
+        object? oldCurrent = current.GetValue(null);
+        int oldMainThread = RuntimeEnv.MainThreadId;
+        var system = new OkusHandbook.OkusHandbookSystem();
+        var instance = Activator.CreateInstance(progressiveType, [system])!;
+        progressiveType.GetField("enabled", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(instance, true);
+        current.SetValue(null, system);
+        progressive.SetValue(system, instance);
+        RuntimeEnv.MainThreadId = Environment.CurrentManagedThreadId;
+        try
+        {
+            var prefix = AccessTools.DeclaredMethod(progressiveType, "ComposePrefix");
+            var postfix = AccessTools.DeclaredMethod(progressiveType, "ComposePostfix");
+            var composer = RuntimeHelpers.GetUninitializedObject(typeof(GuiComposer));
+            AccessTools.Field(typeof(GuiComposer), "DialogName")!.SetValue(composer, "handbook-detail");
+            AccessTools.Field(typeof(GuiComposer), "Composed")!.SetValue(composer, true);
+            object?[] args = [composer, null];
+            prefix.Invoke(null, args);
+            if ((bool)args[1]!)
+                throw new Exception("A repeated Compose() was allowed to stage and cancel progressive work.");
+
+            AccessTools.Field(typeof(GuiComposer), "Composed")!.SetValue(composer, false);
+            args[1] = null;
+            prefix.Invoke(null, args);
+            if (!(bool)args[1]!)
+                throw new Exception("A first Compose() was not allowed to stage progressive work.");
+            postfix.Invoke(null, [true]);
+            Console.WriteLine("PASS repeated Compose() leaves queued progressive work intact");
+        }
+        finally
+        {
+            RuntimeEnv.MainThreadId = oldMainThread;
+            current.SetValue(null, oldCurrent);
         }
     }
 

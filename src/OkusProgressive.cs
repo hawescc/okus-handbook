@@ -88,6 +88,7 @@ internal sealed class OkusProgressive(OkusHandbookSystem mod)
     {
         __state = false;
         if (Owner is not { enabled: true } || !OnMainThread) return;
+        if (__instance.Composed) return;
         if (__instance.DialogName != "handbook-detail") return;
         Owner?.CancelAll();
         __state = true;
