@@ -416,6 +416,11 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         mod.Warn("async filtering failed; using vanilla for this handbook", error);
     }
 
+    public void ResetStats()
+    {
+        applied = coalesced = snapshotTicks = workerTicks = applyTicks = 0;
+    }
+
     public string Stats() => $"filter: {applied} applied, {coalesced} coalesced; total snapshot/worker/apply {Ms(snapshotTicks):N1}/{Ms(workerTicks):N1}/{Ms(applyTicks):N1} ms";
 
     public string Benchmark()
@@ -444,7 +449,8 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
             double fast = Ms(Stopwatch.GetTimestamp() - start);
             bool equal = baseline.Count == optimized.Count;
             for (int i = 0; equal && i < baseline.Count; i++) equal = baseline[i].Index == optimized[i].Index;
-            return $"{input.Count} live pages, {optimized.Count} matches for '{search}', order {(equal ? "identical" : "DIFFERS")}; snapshot {snapshot:N2} ms, vanilla scan {vanilla:N2} ms, optimized scan {fast:N2} ms (no GUI work).";
+            double gain = vanilla > 0 ? (1.0 - fast / vanilla) * 100.0 : 0;
+            return $"{input.Count} live pages, {optimized.Count} matches for '{search}', order {(equal ? "identical" : "DIFFERS")}; snapshot {snapshot:N2} ms, vanilla matcher {vanilla:N2} ms, Okus matcher {fast:N2} ms ({gain:N0}% less matcher CPU; excludes GUI updates).";
         }
         return "No loaded handbook pages. Open the handbook first.";
     }

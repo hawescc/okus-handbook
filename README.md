@@ -1,14 +1,19 @@
 # Okus Handbook
 
-Client-only mod for Vintage Story **1.22.7**. Drop `dist/okushandbook_1.0.0.zip` into `Mods`; no server install.
+Client-side handbook performance mod for Vintage Story **1.22.7**. No server install.
 
 ## What it does
 
-- Runs handbook search matching and sorting off the client thread, in configurable batches.
-- Reuses the page snapshot across searches; only the latest request may update the list.
-- Caches shipped guide text across sessions, with live-text validation.
-- Optimizes detail-page harvest/drop scans when OptiTime does not own that path.
-- Adds `.okus` stats, benchmark, reset, and rebuild-cache commands.
+- Search matching and sorting off the client thread.
+- Reuses the page snapshot between searches; newest search wins.
+- Batches cancellation checks; configurable `BatchSize`.
+- Caches static guide text across sessions.
+- Indexes harvest and plain block-drop lookups for detail pages.
+- Every optimization has its own switch.
+
+## Install
+
+Drop `dist/okushandbook_1.0.0.zip` into `Mods`; do not extract.
 
 ## Config
 
@@ -26,27 +31,37 @@ Client-only mod for Vintage Story **1.22.7**. Drop `dist/okushandbook_1.0.0.zip`
 }
 ```
 
-Restart after editing. Each feature can be disabled independently.
+- `AsyncFiltering`: search work off the client thread.
+- `BatchFiltering` / `BatchSize`: how often newer searches cancel older work.
+- `PersistentCaching`: static guide text across sessions.
+- `ReverseIndexing`: detail-page indexes; enables `DetailOptimizer`.
+- `DebugLogging`: extra patch/cache details in the client log.
+- `DetailOptimizer`: `okus` or `optitime` detail handling.
+
+Restart after editing.
 
 ## Compatibility
 
-- Additive Harmony patches, no transpilers or vanilla method rewrites.
-- Defers to other Harmony owners on the same handbook methods.
-- Integrates Attribute Rendering Library 3.2.0 by preserving its `IHandbookARL` exclusion check while running the filter at `Priority.First`; other ARL versions defer to ARL.
-- Guide-cache hits are validated against live text, so asset patches are never overridden.
-- Does not persist item descriptions, command text, entity data, or rich text.
-- Only tested against 1.22.7. Direct page-text mutations need `/debug reloadhandbook` or a client restart.
+- Additive Harmony patches; no transpilers, no vanilla method rewrites.
+- Defers to other Harmony owners on shared handbook methods.
+- Attribute Rendering Library 3.2.0 supported; variant filtering preserved.
+- Built for 1.22.7; 1.23 untested.
+- If a mod changes handbook text at runtime: `/debug reloadhandbook` or restart.
 
 ### Detail optimizer
 
-`DetailOptimizer` chooses who handles item detail pages, and applies when `ReverseIndexing` is enabled:
+- `"okus"` (default): removes OptiTime's handbook prefix; Okus handles detail pages.
+- `"optitime"`: OptiTime handles detail pages; enable its `HandbookOptimizations`.
+- Applies only when `ReverseIndexing` is enabled.
+- Restart after changing; try `optitime` if `H` on an item still stutters.
 
-- `"okus"` (default): Okus removes OptiTime's `com.zaldaryon.optitime` `GetHandbookInfo` prefix at startup and installs its own detail patches. Okus wins.
-- `"optitime"`: Okus leaves detail-page handling to OptiTime and only keeps its search optimization. OptiTime must have `"HandbookOptimizations": true` in `OptiTime.json`.
+## Benchmark
 
-Restart after changing it. Okus's detail path is narrower; switch to `"optitime"` if the remaining H-on-item stutter is still noticeable.
+- Open the handbook, then `.okus benchmark`: vanilla vs Okus matcher on up to 4,000 live pages; prints % matcher CPU saved. Excludes GUI work.
+- `.okus reset-stats`, run searches, `.okus`: snapshot/worker/apply totals and coalesced requests.
+- A/B: set `"AsyncFiltering": false`, restart, repeat the same searches.
 
-## Build and test
+## Build
 
 `dotnet build -c Release`
 

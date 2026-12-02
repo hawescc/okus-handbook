@@ -78,7 +78,12 @@ public sealed class OkusHandbookSystem : ModSystem
             Drops?.Reset();
             return TextCommandResult.Success(Corpus?.Stats() ?? "Persistent caching is off; session indexes cleared.");
         }).EndSubCommand();
-        cmd.BeginSubCommand("benchmark").WithDescription("Compare vanilla and optimized search on up to 4,000 live pages").HandleWith(_ =>
+        cmd.BeginSubCommand("reset-stats").WithDescription("Reset search timing counters").HandleWith(_ =>
+        {
+            Filter?.ResetStats();
+            return TextCommandResult.Success("Search timing counters reset.");
+        }).EndSubCommand();
+        cmd.BeginSubCommand("benchmark").WithDescription("Compare vanilla and Okus search on up to 4,000 live pages").HandleWith(_ =>
         {
             try { return TextCommandResult.Success(Filter?.Benchmark() ?? "Enable async filtering to use the benchmark."); }
             catch (Exception ex)
