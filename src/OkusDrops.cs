@@ -43,8 +43,21 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
         var behavior = typeof(CollectibleBehaviorHandbookTextAndExtraInfo);
         var hooks = typeof(OkusDrops);
         system.Patch(behavior, "addObtainedThroughInfo", HarvestArgs, hooks, nameof(HarvestPrefix));
-        if (system.Patch(behavior, nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo), InfoArgs, hooks, nameof(ScanPrefix), finalizer: nameof(ScanFinalizer)))
+        if (!OptiTimeHandbookEnabled(system.Api)
+            && system.Patch(behavior, nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo), InfoArgs, hooks, nameof(ScanPrefix), finalizer: nameof(ScanFinalizer)))
             system.Patch(typeof(Block), nameof(Block.GetDropsForHandbook), DropsArgs, hooks, nameof(DropsPrefix), nameof(DropsPostfix));
+    }
+
+
+    private static bool OptiTimeHandbookEnabled(ICoreClientAPI api)
+    {
+        try
+        {
+            if (!api.ModLoader.IsModEnabled("optitime")) return false;
+            string path = Path.Combine(api.GetOrCreateDataPath("ModConfig"), "OptiTime.json");
+            return File.Exists(path) && JsonObject.FromJson(File.ReadAllText(path))["HandbookOptimizations"].AsBool(false);
+        }
+        catch { return false; }
     }
 
     private static void HarvestPrefix(ICoreClientAPI capi, ref ItemStack[] allStacks, ItemStack stack)
