@@ -274,7 +274,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         catch (Exception ex)
         {
             Cancel();
-            mod.Warn("incremental detail loading failed; using vanilla", ex);
+            mod.Api.Logger.Error("[Okus Handbook] incremental detail loading failed; using vanilla: " + ex);
             synchronousFallback = true;
             try { request.Dialog.ReloadPage(); }
             finally { synchronousFallback = false; }
