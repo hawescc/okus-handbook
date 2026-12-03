@@ -20,6 +20,7 @@ public sealed class OkusHandbookConfig
     public bool MealRecipeCache { get; set; } = true;
     public bool CullHandbookRendering { get; set; } = true;
     public int MealIngredientDisplayLimit { get; set; } = 24;
+    public bool AsyncDetailSections { get; set; } = true;
     public bool ExperimentalProgressiveCompose { get; set; } = false;
     public int ProgressiveComposeBatchSize { get; set; } = 64;
     public bool DebugLogging { get; set; } = false;

@@ -68,8 +68,10 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public readonly List<ItemStack> BreakBlocks = [];
         public IEnumerator<string>? Steps;
         public RichTextComponentBase[]? Result;
+        public Task<Bulk>? Bulk;
     }
 
+    private sealed record Bulk(List<RichTextComponentBase> Ingredient, List<RichTextComponentBase> Created, bool HaveText);
     private static MethodInfo Section(string name) => AccessTools.DeclaredMethod(BehaviorType, name);
     private static OkusDetailLoading? Owner => OkusHandbookSystem.Current?.DetailLoading;
     private bool OnMainThread => mod.OnMainThread;
@@ -94,6 +96,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             mod.Patch(typeof(ModSystemSurvivalHandbook), "OnSurvivalHandbookHotkey", [typeof(KeyCombination)], hooks,
                 nameof(EnterHotkey), finalizer: nameof(ExitHotkey)))
             mod.Patch(DialogType, nameof(GuiDialogHandbook.OnGuiOpened), [], hooks, transpiler: nameof(DeferOverview));
+        if (enabled && mod.Config.AsyncDetailSections)
+            mod.Patch(typeof(CairoFont), nameof(CairoFont.GetTextExtents), [typeof(string)],
+                typeof(OkusCairoGate), nameof(OkusCairoGate.Begin), finalizer: nameof(OkusCairoGate.End));
     }
 
     private static void EnterHotkey(out bool __state)
@@ -285,6 +290,22 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             Stopwatch.GetElapsedTime(composeStart).TotalMilliseconds);
     }
 
+    private Task<Bulk> StartBulk(Pending job, ICoreClientAPI api, ItemStack[] stacks,
+        ActionConsumable<string> open, ItemStack stack, float top, List<ItemStack> containers,
+        List<ItemStack> fuels, List<ItemStack> molds, List<ItemStack> anvils, bool haveText)
+    {
+        return Task.Run(() =>
+        {
+            var ingredient = new List<RichTextComponentBase>();
+            bool afterIngredient = (bool)Ingredient.Invoke(job.Behavior,
+                [api, stacks, open, stack, ingredient, top, containers, fuels, molds, haveText])!;
+            var created = new List<RichTextComponentBase>();
+            bool afterCreated = (bool)Created.Invoke(job.Behavior,
+                [api, stacks, open, stack, created, top, containers, fuels, molds, anvils, afterIngredient])!;
+            return new Bulk(ingredient, created, afterCreated);
+        });
+    }
+
     private IEnumerable<string> Generate(Pending job, ItemStack[] candidates)
     {
         var api = job.Api;
@@ -339,10 +360,23 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         yield return "processing";
         haveText = Test(Processor, api, stacks, open, stack, components, top, bottom, containers, fuels, molds, anvils, haveText);
         yield return "processors";
-        haveText = Test(Ingredient, api, stacks, open, stack, components, top, containers, fuels, molds, haveText);
-        yield return "ingredient recipes";
-        Test(Created, api, stacks, open, stack, components, top, containers, fuels, molds, anvils, haveText);
-        yield return "creation recipes";
+        if (mod.Config.AsyncDetailSections)
+        {
+            job.Bulk ??= StartBulk(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
+            while (!job.Bulk.IsCompleted) yield return "ingredient recipes";
+            var bulk = job.Bulk.GetAwaiter().GetResult();
+            components.AddRange(bulk.Ingredient);
+            components.AddRange(bulk.Created);
+            haveText = bulk.HaveText;
+            yield return "creation recipes";
+        }
+        else
+        {
+            haveText = Test(Ingredient, api, stacks, open, stack, components, top, containers, fuels, molds, haveText);
+            yield return "ingredient recipes";
+            Test(Created, api, stacks, open, stack, components, top, containers, fuels, molds, anvils, haveText);
+            yield return "creation recipes";
+        }
         Extra.Invoke(job.Behavior, [api, stack, components, top]);
         Eaten.Invoke(job.Behavior, [api, stack, components, top]);
         yield return "extra sections";
