@@ -126,9 +126,9 @@ static class Program
             second.Patch(transition, postfix: new HarmonyMethod(toolsmithTransition));
             var detail = mod.GetType("OkusHandbook.OkusDetail", true)!;
             var check = AccessTools.DeclaredMethod(detail, "IncompatibleDependency");
-            object?[] args = [null, null, null];
+            object?[] args = [null, null, null, null];
             var result = check.Invoke(null, args);
-            if (result != null || args[1] is not true || args[2] is not true)
+            if (result != null || args[1] is not true || args[2] is not true || args[3] is not false)
                 throw new Exception($"Installed Toolsmith/Overhaul patch set still disables the index: {result}");
             Console.WriteLine("PASS installed Toolsmith/Overhaul patches keep index enabled with live transitions");
         }
@@ -433,11 +433,15 @@ static class Program
             object?[] grouping = [null];
             if (AccessTools.DeclaredMethod(detail, "SupportsCreatedBy")!.Invoke(null, grouping) is not true)
                 throw new Exception("The recognized ARL created-by postfix still disabled grid candidate pruning.");
+            var drops = AccessTools.DeclaredMethod(typeof(Block), "GetDropsForHandbook", [typeof(ItemStack), typeof(IPlayer)])!;
+            var dropsPatch = assembly.GetType(
+                "AttributeRenderingLibrary.HarmonyPatches.Handbook.Block_GetDropsForHandbook_Patch", true)!;
+            arl.Patch(drops, postfix: new HarmonyMethod(AccessTools.DeclaredMethod(dropsPatch, "Postfix")));
             var check = AccessTools.DeclaredMethod(detail, "IncompatibleDependency");
-            object?[] supplier = [null, null, null];
-            if (check.Invoke(null, supplier) != null ||
+            object?[] supplier = [null, null, null, null];
+            if (check.Invoke(null, supplier) != null || supplier[3] is not true ||
                 !ReferenceEquals(supplier[0], assembly.GetType("AttributeRenderingLibrary.IPropertiesSupplier")))
-                throw new Exception("The installed ARL property hooks still disabled the detail indexes.");
+                throw new Exception("The installed ARL drops/property hooks still disabled the detail indexes.");
             var unknown = new Harmony("unrecognized-property-mod");
             try
             {

@@ -124,6 +124,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         public Type? ArlSupplier;
         public bool KeyedEquality;
         public bool LiveTransitions;
+        public bool LiveDrops;
         public readonly Dictionary<long, HashSet<long>> VoxelInputsByOutput = [];
         public Index? Index;
         public volatile bool CalculationFailed;
@@ -240,7 +241,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 Type? arlSupplier = null;
                 bool keyedEquality = false;
                 bool liveTransitions = false;
-                if (unavailable == null && IncompatibleDependency(out arlSupplier, out keyedEquality, out liveTransitions) is { } patched)
+                bool liveDrops = false;
+                if (unavailable == null && IncompatibleDependency(out arlSupplier, out keyedEquality, out liveTransitions, out liveDrops) is { } patched)
                     unavailable = $"foreign patch on {patched.DeclaringType?.Name}.{patched.Name} ({string.Join(", ", Harmony.GetPatchInfo(patched)?.Owners ?? [])})";
                 else if (Dependencies.Any(method => method == null))
                     unavailable = "game method missing";
@@ -253,7 +255,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 {
                     ArlSupplier = arlSupplier,
                     KeyedEquality = keyedEquality,
-                    LiveTransitions = liveTransitions
+                    LiveTransitions = liveTransitions,
+                    LiveDrops = liveDrops
                 };
                 if (SupportsCreatedBy(out var groupingAssembly)) build.Groups = GroupedRecipes.Resolve(groupingAssembly);
                 if (mod.Config.AsyncDetailGeneration)
@@ -384,7 +387,12 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
 
         if (block != null)
         {
-            if (!Uses(job, block, Drops) || block.Drops?.Any(drop =>
+            if (job.LiveDrops)
+            {
+                Add(Section.Harvest, All);
+                overview = true;
+            }
+            else if (!Uses(job, block, Drops) || block.Drops?.Any(drop =>
                 drop?.ResolvedItemstack?.Collectible is not { } output || output is IResolvableCollectible || !Uses(job, output, EqualsStack)) == true)
                 overview = true;
             else if (!overview && block.Drops != null)
@@ -392,9 +400,9 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 foreach (var drop in block.Drops) LinkTo(Section.Overview, drop.ResolvedItemstack);
             }
 
-            if (!vanillaBehaviors || !OkusDrops.IsStaticHarvestBlock(block))
+            if (!job.LiveDrops && (!vanillaBehaviors || !OkusDrops.IsStaticHarvestBlock(block)))
                 Add(Section.Harvest, All);
-            else if (OkusDrops.StaticHarvest(source, block) is { } harvest)
+            else if (!job.LiveDrops && OkusDrops.StaticHarvest(source, block) is { } harvest)
             {
                 foreach (var drop in harvest) LinkTo(Section.Harvest, drop?.ResolvedItemstack);
             }
@@ -662,11 +670,13 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             type.Assembly.GetName().Name == "Toolsmith";
     }
 
-    private static MethodInfo? IncompatibleDependency(out Type? arlSupplier, out bool keyedEquality, out bool liveTransitions)
+    private static MethodInfo? IncompatibleDependency(out Type? arlSupplier, out bool keyedEquality,
+        out bool liveTransitions, out bool liveDrops)
     {
         arlSupplier = null;
         keyedEquality = false;
         liveTransitions = false;
+        liveDrops = false;
         foreach (var method in Dependencies)
         {
             if (method == null) continue;
@@ -674,6 +684,12 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             if (method == EqualsStack && KeyPreservingEqualsPatches(method))
             {
                 keyedEquality = true;
+                continue;
+            }
+            if (method == Drops)
+            {
+                if (!ArlDropsPatches(method)) return method;
+                liveDrops = true;
                 continue;
             }
             if (method != Combustible && method != Grinding && method != Crushing && method != Transition && method != Tags)
@@ -701,6 +717,25 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             }
         }
         return null;
+    }
+
+    private static bool ArlDropsPatches(MethodInfo method)
+    {
+        var patches = Harmony.GetPatchInfo(method);
+        if (patches == null) return false;
+        if (patches.Prefixes.Concat(patches.Transpilers).Concat(patches.Finalizers)
+            .Any(patch => patch.owner != OkusHandbookSystem.Id)) return false;
+        bool saw = false;
+        foreach (var patch in patches.Postfixes)
+        {
+            if (patch.owner == OkusHandbookSystem.Id) continue;
+            var hook = patch.PatchMethod;
+            if (patch.owner != "attributerenderinglibrary" || hook.Name != "Postfix" ||
+                hook.DeclaringType?.FullName != "AttributeRenderingLibrary.HarmonyPatches.Handbook.Block_GetDropsForHandbook_Patch" ||
+                hook.DeclaringType.Assembly.GetName().Name != "AttributeRenderingLibrary") return false;
+            saw = true;
+        }
+        return saw;
     }
 
     private static bool SupportsCreatedBy(out Assembly? groupingAssembly)
@@ -750,9 +785,9 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             }
             if (stacks != null && !ReferenceEquals(stacks, build.Stacks)) return null;
             return Volatile.Read(ref build.Index) != null &&
-                IncompatibleDependency(out var supplier, out var keyedEquality, out var liveTransitions) == null &&
+                IncompatibleDependency(out var supplier, out var keyedEquality, out var liveTransitions, out var liveDrops) == null &&
                 supplier == build.ArlSupplier && keyedEquality == build.KeyedEquality &&
-                liveTransitions == build.LiveTransitions ? build : null;
+                liveTransitions == build.LiveTransitions && liveDrops == build.LiveDrops ? build : null;
         }
         catch (Exception ex)
         {
