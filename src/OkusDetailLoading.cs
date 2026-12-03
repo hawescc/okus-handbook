@@ -106,6 +106,15 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
                 typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadMark));
             mod.Patch(typeof(SlideshowGridRecipeTextComponent), "GenerateHover", [],
                 typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadHover));
+            foreach (var args in new[]
+            {
+                new[] { typeof(string), typeof(CairoFont), typeof(int), typeof(int), typeof(TextBackground), typeof(EnumTextOrientation), typeof(bool) },
+                new[] { typeof(string), typeof(CairoFont), typeof(int), typeof(int), typeof(TextBackground) },
+                new[] { typeof(string), typeof(CairoFont), typeof(TextBackground) },
+                new[] { typeof(string), typeof(CairoFont), typeof(int), typeof(TextBackground), typeof(EnumTextOrientation) }
+            })
+                mod.Patch(typeof(TextTextureUtil), nameof(TextTextureUtil.GenTextTexture), args,
+                    typeof(OkusTextureDeferral), nameof(OkusTextureDeferral.Defer));
         }
     }
 
@@ -383,6 +392,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             job.Bulk ??= StartBulk(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
             while (!job.Bulk.IsCompleted) yield return "ingredient recipes";
             var bulk = job.Bulk.GetAwaiter().GetResult();
+            OkusTextureDeferral.Flush();
             components.AddRange(bulk.Ingredient);
             components.AddRange(bulk.Created);
             haveText = bulk.HaveText;
