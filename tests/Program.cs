@@ -425,6 +425,14 @@ static class Program
                 var type = assembly.GetType($"AttributeRenderingLibrary.HarmonyPatches.Properties.CollectibleObject_{name}_Patch", true)!;
                 arl.Patch(target, postfix: new HarmonyMethod(AccessTools.DeclaredMethod(type, "Postfix")));
             }
+            var createdArgs = (Type[])detail.GetField("CreatedArgs", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            var created = AccessTools.DeclaredMethod(typeof(CollectibleBehaviorHandbookTextAndExtraInfo), "addCreatedByInfo", createdArgs);
+            var createdPatch = assembly.GetType(
+                "AttributeRenderingLibrary.HarmonyPatches.Handbook.CollectibleBehaviorHandbookTextAndExtraInfo_addCreatedByInfo_Patch", true)!;
+            arl.Patch(created, postfix: new HarmonyMethod(AccessTools.DeclaredMethod(createdPatch, "Postfix")));
+            object?[] grouping = [null];
+            if (AccessTools.DeclaredMethod(detail, "SupportsCreatedBy")!.Invoke(null, grouping) is not true)
+                throw new Exception("The recognized ARL created-by postfix still disabled grid candidate pruning.");
             var check = AccessTools.DeclaredMethod(detail, "IncompatibleDependency");
             object?[] supplier = [null, null, null];
             if (check.Invoke(null, supplier) != null ||

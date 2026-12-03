@@ -708,8 +708,10 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         groupingAssembly = null;
         var patches = Harmony.GetPatchInfo(Created);
         if (patches == null) return true;
-        if (patches.Prefixes.Concat(patches.Postfixes).Concat(patches.Finalizers)
+        if (patches.Prefixes.Concat(patches.Finalizers)
             .Any(patch => patch.owner != OkusHandbookSystem.Id)) return false;
+        if (patches.Postfixes.Any(patch => patch.owner != OkusHandbookSystem.Id && !IsArlCreatedByPostfix(patch)))
+            return false;
         foreach (var patch in patches.Transpilers)
         {
             if (patch.owner == OkusHandbookSystem.Id) continue;
@@ -720,6 +722,15 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             groupingAssembly = method.DeclaringType.Assembly;
         }
         return true;
+    }
+
+    private static bool IsArlCreatedByPostfix(HarmonyLib.Patch patch)
+    {
+        var hook = patch.PatchMethod;
+        return patch.owner == "attributerenderinglibrary" && hook.Name == "Postfix" &&
+            hook.DeclaringType?.FullName ==
+            "AttributeRenderingLibrary.HarmonyPatches.Handbook.CollectibleBehaviorHandbookTextAndExtraInfo_addCreatedByInfo_Patch" &&
+            hook.DeclaringType.Assembly.GetName().Name == "AttributeRenderingLibrary";
     }
 
     private Build? Ready(ItemStack[]? stacks = null)
