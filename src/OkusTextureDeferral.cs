@@ -22,6 +22,11 @@ internal static class OkusTextureDeferral
         return false;
     }
 
+    public static void Clear()
+    {
+        while (Pending.TryDequeue(out _)) { }
+    }
+
     public static void Flush()
     {
         if (OkusHandbookSystem.Current?.OnMainThread != true) return;

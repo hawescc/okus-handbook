@@ -420,6 +420,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
     public void Cancel()
     {
+        OkusTextureDeferral.Clear();
         var request = pending;
         pending = null;
         if (request == null) return;
