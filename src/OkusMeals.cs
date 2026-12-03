@@ -22,8 +22,11 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         private readonly ConcurrentDictionary<CookingRecipe, Lazy<Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>?>> maps =
             new(ReferenceEqualityComparer.Instance);
         private long hits, misses, built, failed, buildTicks;
+        private readonly ConcurrentDictionary<string, Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>> published =
+            new(StringComparer.Ordinal);
         private Dictionary<string, List<ItemStack>>? index;
         private readonly object indexLock = new();
+        private int disabled;
 
         public ItemStack[] Stacks { get; } = stacks;
         public int Count => maps.Count;
@@ -38,6 +41,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         // Called on the client thread; must never block.
         public Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? TryGet(CookingRecipe recipe)
         {
+            if (!OkusDetail.MealCacheAllowed) return null;
             if (maps.TryGetValue(recipe, out var lazy) && lazy.IsValueCreated) return lazy.Value;
             return Game(recipe);
         }
@@ -46,9 +50,25 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         // and the game's own ObjectCache key.
         public void Prepare(IEnumerable<CookingRecipe> recipes)
         {
+            if (!OkusDetail.MealCacheAllowed)
+            {
+                Disable();
+                return;
+            }
             var unique = new HashSet<CookingRecipe>(ReferenceEqualityComparer.Instance);
             foreach (var recipe in recipes) if (recipe != null) unique.Add(recipe);
             foreach (var recipe in unique) Get(recipe);
+        }
+
+        public void Disable()
+        {
+            if (Interlocked.Exchange(ref disabled, 1) != 0) return;
+            foreach (var pair in published)
+                if (mod.Api != null && ObjectCacheUtil.TryGet<Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>>(mod.Api, pair.Key) is { } current &&
+                    ReferenceEquals(current, pair.Value))
+                    ObjectCacheUtil.Delete(mod.Api, pair.Key);
+            published.Clear();
+            maps.Clear();
         }
 
         public Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? Get(CookingRecipe recipe)
@@ -83,6 +103,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
 
         private Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? Build(CookingRecipe recipe)
         {
+            if (!OkusDetail.MealCacheAllowed) return null;
             long start = Stopwatch.GetTimestamp();
             try
             {
@@ -144,10 +165,19 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                     map.Add(value.Key, value.Set);
                 }
                 // the vanilla page loader uses the same key; publishing here lets
-                // its background prewarm skip an identical scan
-                return mod.Detail?.Meals.Current == this
-                    ? ObjectCacheUtil.GetOrCreate(mod.Api, "valstacksbying-" + recipe.Code, () => map)
+                // its background prewarm skip an identical scan. Never publish when
+                // another mod owns GenerateRandomMeal, including a late patch.
+                if (!OkusDetail.MealCacheAllowed || Volatile.Read(ref disabled) != 0) return map;
+                string key = "valstacksbying-" + recipe.Code;
+                var result = mod.Detail?.Meals.Current == this
+                    ? ObjectCacheUtil.GetOrCreate(mod.Api, key, () => map)
                     : map;
+                if (ReferenceEquals(result, map))
+                {
+                    published[key] = map;
+                    if (Volatile.Read(ref disabled) != 0) Disable();
+                }
+                return result;
             }
             catch (Exception ex)
             {
@@ -184,6 +214,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
     }
 
     public void Reset() => Volatile.Write(ref store, null);
+    public void Disable() => Current?.Disable();
 
     public string Stats() => Current is { } current
         ? $"meal tables {current.Count:N0} prepared, {current.Hits:N0} hits, {current.Misses:N0} misses, " +

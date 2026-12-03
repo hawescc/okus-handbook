@@ -12,7 +12,7 @@ Client-side handbook performance mod for Vintage Story **1.22.7**
 - Shows a loading page for item details, prepares candidates on a worker, and runs client-thread sections across frames
 - Resolves definite grid recipe matches and counts clay recipe voxels on a worker, custom matching and page composition run on the client thread
 - Looks up knapping, clay forming, smithing, cooking, and barrel recipe candidates on the worker for both recipe directions
-- Prepares cooking-recipe valid-stack tables for meal pages on a worker and shares them with the game's handbook cache, so food pages do not rescan every stack for every ingredient
+- Prepares cooking-recipe valid-stack tables for meal pages on a worker and, when no foreign meal generator owns the method, shares them with the game's handbook cache so food pages do not rescan every stack for every ingredient
 - Defers overview setup on hover-H until the overview is shown
 
 ## Install
@@ -50,7 +50,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - `BatchDetailGeneration` spreads client-thread capture over ticks
 - `DetailBatchSize` caps the number of sources read per tick when batching is enabled, capture yields after roughly 2 ms
 - `CacheDetailData` reuses candidate lists across page opens and allows disk reuse with `PersistentCaching` in single player
-- `MealRecipeCache` prepares cooking-recipe valid-stack tables on a worker and publishes them under the game's own `valstacksbying-*` keys; skips the patch when another handbook mod already owns `GenerateRandomMeal`
+- `MealRecipeCache` prepares cooking-recipe valid-stack tables on a worker and publishes them under the game's own `valstacksbying-*` keys; skips preparation and publication when another mod owns `GenerateRandomMeal`, and removes tables it published if a foreign patch appears later
 - `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
 - `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active
 - `DebugLogging`: extra patch/cache details in the client log

@@ -253,6 +253,21 @@ static class Program
                 throw new Exception("meal prefix replaced a table supplied by the game");
 
             var generator = AccessTools.DeclaredMethod(typeof(CookingRecipe), "GenerateRandomMeal")!;
+            var allowed = detailType.GetProperty("MealCacheAllowed", BindingFlags.Static | BindingFlags.NonPublic)!;
+            if (allowed.GetValue(null) is not true)
+                throw new Exception("meal cache was not eligible with no foreign generator patch");
+            var foreign = new Harmony("okushandbook-foreign-meal");
+            try
+            {
+                foreign.Patch(generator, prefix: new HarmonyMethod(prefix));
+                if (allowed.GetValue(null) is not false)
+                    throw new Exception("a foreign generator patch did not disable the meal cache");
+                args[2] = null;
+                prefix.Invoke(null, args);
+                if (args[2] != null)
+                    throw new Exception("meal prefix supplied a table under a foreign generator patch");
+            }
+            finally { foreign.UnpatchAll("okushandbook-foreign-meal"); }
             var argsField = detailType.GetField("MealArgs", BindingFlags.Static | BindingFlags.NonPublic)!;
             var mealArgs = (Type[])argsField.GetValue(null)!;
             if (AccessTools.DeclaredMethod(typeof(CookingRecipe), "GenerateRandomMeal", mealArgs) == null)
