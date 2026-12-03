@@ -61,7 +61,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - `CullHandbookRendering` skips the per-frame render/tooltip pass for rich-text item components outside the frame, keeping large meal pages responsive while scrolling
 - `MealIngredientDisplayLimit` caps how many ingredient variants are drawn per required/optional ingredient on meal recipe pages; `0` keeps every variant. Nutrition facts still use the full list
 - `AsyncDetailSections` builds `creation recipes` and `ingredient recipes` on a worker while the loading page is shown; shared text measurement is serialized with the client renderer. Set `false` to keep both sections synchronous
-- `DetailSectionLimit` caps each of those two worker-built section lists before the final GUI compose and appends `+N more entries`; `0` keeps every entry
+- `DetailSectionLimit` caps each of those two worker-built section lists before the final GUI compose and appends a clickable `+N more entries (click to expand)` link; `0` keeps every entry
 - `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
 - `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active
 - `DebugLogging`: extra patch/cache details in the client log

@@ -45,6 +45,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private bool enabled;
     private long started, completed, bypassed;
     private readonly Dictionary<string, double> peakSteps = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> expanded = new(StringComparer.Ordinal);
 
     private sealed class Pending(GuiDialogHandbook dialog, GuiHandbookPage page, ItemSlot slot,
         CollectibleBehaviorHandbookTextAndExtraInfo behavior, ICoreClientAPI api, ItemStack[] stacks,
@@ -319,18 +320,26 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             var created = new List<RichTextComponentBase>();
             bool afterCreated = (bool)Created.Invoke(job.Behavior,
                 [api, stacks, open, stack, created, top, containers, fuels, molds, anvils, afterIngredient])!;
-            return new Bulk(Cap(ingredient, api), Cap(created, api), afterCreated);
+            return new Bulk(Cap(ingredient, api, job), Cap(created, api, job), afterCreated);
         });
     }
 
-    private List<RichTextComponentBase> Cap(List<RichTextComponentBase> components, ICoreClientAPI api)
+    private List<RichTextComponentBase> Cap(List<RichTextComponentBase> components, ICoreClientAPI api, Pending job)
     {
         int limit = mod.Config.DetailSectionLimit;
-        if (limit <= 0 || components.Count <= limit) return components;
+        if (limit <= 0 || components.Count <= limit || expanded.ContainsKey(job.Page.PageCode ?? "")) return components;
         int hidden = components.Count - limit;
         components.RemoveRange(limit, hidden);
-        components.Add(new RichTextComponent(api, $"+{hidden} more entries\n", CairoFont.WhiteSmallText()));
+        components.Add(new LinkTextComponent(api, $"+{hidden} more entries (click to expand)\n", CairoFont.WhiteSmallText(),
+            _ => Expand(job)));
         return components;
+    }
+
+    private static void Expand(Pending job)
+    {
+        if (Owner is not { } owner || job.Page.PageCode is not { } code) return;
+        owner.expanded.TryAdd(code, 0);
+        job.Dialog.ReloadPage();
     }
 
     private IEnumerable<string> Generate(Pending job, ItemStack[] candidates)
@@ -437,6 +446,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     public void LeaveWorld()
     {
         deferredOverview = null;
+        expanded.Clear();
         Cancel();
     }
 
