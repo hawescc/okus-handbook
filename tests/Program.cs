@@ -94,6 +94,7 @@ static class Program
             VerifyDetailPatches(mod);
             VerifyMealCache(mod);
             VerifyCulling(mod);
+            VerifyMealPageCap(mod);
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
             return 0;
@@ -198,6 +199,38 @@ static class Program
         {
             RuntimeEnv.MainThreadId = oldMainThread;
             current.SetValue(null, oldCurrent);
+        }
+    }
+
+    static void VerifyMealPageCap(Assembly mod)
+    {
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var system = new OkusHandbook.OkusHandbookSystem();
+        systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(null, system);
+        try
+        {
+            var type = mod.GetType("OkusHandbook.OkusMealPage", true)!;
+            var page = Activator.CreateInstance(type, [system])!;
+            AccessTools.DeclaredMethod(type, "Install")!.Invoke(page, null);
+            Type[] args = [typeof(List<RichTextComponentBase>), typeof(ICoreClientAPI), typeof(CookingRecipeIngredient),
+                typeof(string), typeof(List<ItemStack>), typeof(ActionConsumable<string>)];
+            var target = AccessTools.DeclaredMethod(typeof(GuiHandbookMealRecipePage), "addIngredientHeading", args);
+            if (target == null || !(Harmony.GetPatchInfo(target)?.Prefixes.Any(patch => patch.owner == "okushandbook") ?? false))
+                throw new Exception("meal ingredient display cap did not attach to addIngredientHeading");
+
+            var cap = AccessTools.DeclaredMethod(type, "Cap")!;
+            var stacks = Enumerable.Repeat<ItemStack?>(null, 30).Cast<ItemStack>().ToList();
+            object?[] capArgs = [stacks, null];
+            cap.Invoke(null, capArgs);
+            if (stacks.Count != 24 || capArgs[1] is not 30)
+                throw new Exception($"meal ingredient cap truncated {stacks.Count} of 30 entries");
+            Console.WriteLine("PASS meal ingredient display cap attaches and truncates display lists");
+        }
+        finally
+        {
+            new Harmony("okushandbook").UnpatchAll("okushandbook");
+            systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(null, null);
         }
     }
 

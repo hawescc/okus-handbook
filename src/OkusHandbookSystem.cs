@@ -19,6 +19,7 @@ public sealed class OkusHandbookConfig
     public bool CacheDetailData { get; set; } = true;
     public bool MealRecipeCache { get; set; } = true;
     public bool CullHandbookRendering { get; set; } = true;
+    public int MealIngredientDisplayLimit { get; set; } = 24;
     public bool ExperimentalProgressiveCompose { get; set; } = false;
     public int ProgressiveComposeBatchSize { get; set; } = 64;
     public bool DebugLogging { get; set; } = false;
@@ -64,6 +65,7 @@ public sealed class OkusHandbookSystem : ModSystem
             TrySetup("progressive detail compose", () => (Progressive = new(this)).Install());
         if (Config.CullHandbookRendering)
             TrySetup("handbook render culling", () => (Culling = new(this)).Install());
+        TrySetup("meal ingredient display cap", () => new OkusMealPage(this).Install());
         TrySetup("chat command", RegisterCommand);
     }
 
@@ -82,6 +84,7 @@ public sealed class OkusHandbookSystem : ModSystem
         Config.BatchSize = Math.Clamp(Config.BatchSize, 1, 8192);
         Config.DetailBatchSize = Math.Clamp(Config.DetailBatchSize, 1, 8192);
         Config.ProgressiveComposeBatchSize = Math.Clamp(Config.ProgressiveComposeBatchSize, 1, 4096);
+        Config.MealIngredientDisplayLimit = Math.Clamp(Config.MealIngredientDisplayLimit, 0, 4096);
         Config.DetailOptimizer = string.Equals(Config.DetailOptimizer, "optitime", StringComparison.OrdinalIgnoreCase) ? "optitime" : "okus";
     }
 
