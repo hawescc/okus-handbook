@@ -61,10 +61,10 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private static readonly MethodInfo InterfaceLookup = Base(nameof(CollectibleObject.GetCollectibleInterface));
     private static readonly MethodInfo BehaviorLookup = Base("GetBehavior", typeof(CollectibleBehavior[]), typeof(Type), typeof(bool));
     private static readonly FieldInfo FluxTag = AccessTools.Field(Behavior, "fluxTag");
+    private static readonly MethodInfo ItemAttributes = AccessTools.PropertyGetter(typeof(ItemStack), nameof(ItemStack.ItemAttributes));
     private static readonly MethodInfo[] Dependencies = [
         EqualsStack, Satisfies, Drops, Combustible, Grinding, Crushing, Transition, Tags, IngredientMatch,
-        InterfaceLookup, BehaviorLookup,
-        AccessTools.PropertyGetter(typeof(ItemStack), nameof(ItemStack.ItemAttributes)),
+        InterfaceLookup, BehaviorLookup, ItemAttributes,
         AccessTools.Method(typeof(ItemStack), nameof(ItemStack.Equals), [typeof(IWorldAccessor), typeof(ItemStack), typeof(string[])]),
         AccessTools.Method(typeof(ItemStack), nameof(ItemStack.Satisfies), [typeof(ItemStack)])
     ];
@@ -692,6 +692,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 liveDrops = true;
                 continue;
             }
+            if (method == ItemAttributes && ArlAttributeRedirection(method)) continue;
             if (method != Combustible && method != Grinding && method != Crushing && method != Transition && method != Tags)
                 return method;
 
@@ -717,6 +718,25 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             }
         }
         return null;
+    }
+
+    private static bool ArlAttributeRedirection(MethodInfo method)
+    {
+        var patches = Harmony.GetPatchInfo(method);
+        if (patches == null) return false;
+        if (patches.Prefixes.Concat(patches.Postfixes).Concat(patches.Finalizers)
+            .Any(patch => patch.owner != OkusHandbookSystem.Id)) return false;
+        bool saw = false;
+        foreach (var patch in patches.Transpilers)
+        {
+            if (patch.owner == OkusHandbookSystem.Id) continue;
+            var hook = patch.PatchMethod;
+            if (!patch.owner.StartsWith("ARL", StringComparison.Ordinal) || hook.Name != "Transpiler" ||
+                hook.DeclaringType?.FullName != "AttributeRenderingLibrary.HarmonyPatches.AttributeRedirectionPatch" ||
+                hook.DeclaringType.Assembly.GetName().Name != "AttributeRenderingLibrary") return false;
+            saw = true;
+        }
+        return saw;
     }
 
     private static bool ArlDropsPatches(MethodInfo method)

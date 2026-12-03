@@ -104,6 +104,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
                 typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadMark));
             mod.Patch(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string), typeof(object)],
                 typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadMark));
+            mod.Patch(typeof(SlideshowGridRecipeTextComponent), "GenerateHover", [],
+                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadHover));
         }
     }
 

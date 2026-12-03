@@ -491,6 +491,15 @@ static class Program
             var dropsPatch = assembly.GetType(
                 "AttributeRenderingLibrary.HarmonyPatches.Handbook.Block_GetDropsForHandbook_Patch", true)!;
             arl.Patch(drops, postfix: new HarmonyMethod(AccessTools.DeclaredMethod(dropsPatch, "Postfix")));
+            var redirection = new Harmony("ARL (Ignore this, look at stacktrace instead! in 99.9% cases the crash is not related to ARL)");
+            try
+            {
+                var attributes = AccessTools.PropertyGetter(typeof(ItemStack), nameof(ItemStack.ItemAttributes));
+                var redirectionPatch = assembly.GetType(
+                    "AttributeRenderingLibrary.HarmonyPatches.AttributeRedirectionPatch", true)!;
+                redirection.Patch(attributes, transpiler: new HarmonyMethod(AccessTools.DeclaredMethod(redirectionPatch, "Transpiler")));
+            }
+            catch { redirection.UnpatchAll("ARL (Ignore this, look at stacktrace instead! in 99.9% cases the crash is not related to ARL)"); throw; }
             var check = AccessTools.DeclaredMethod(detail, "IncompatibleDependency");
             object?[] supplier = [null, null, null, null];
             if (check.Invoke(null, supplier) != null || supplier[3] is not true ||
@@ -506,7 +515,12 @@ static class Program
             finally { unknown.UnpatchAll("unrecognized-property-mod"); }
             Console.WriteLine("PASS installed ARL property patches leave detail indexes enabled");
         }
-        finally { arl.UnpatchAll("attributerenderinglibrary"); }
+        finally
+        {
+            new Harmony("ARL (Ignore this, look at stacktrace instead! in 99.9% cases the crash is not related to ARL)")
+                .UnpatchAll("ARL (Ignore this, look at stacktrace instead! in 99.9% cases the crash is not related to ARL)");
+            arl.UnpatchAll("attributerenderinglibrary");
+        }
     }
 
     static void VerifyWorkerRecipeResolution(Assembly assembly)
