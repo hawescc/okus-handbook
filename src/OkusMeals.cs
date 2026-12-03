@@ -62,7 +62,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
 
         public void Disable()
         {
-            if (Interlocked.Exchange(ref disabled, 1) != 0) return;
+            Volatile.Write(ref disabled, 1);
             foreach (var pair in published)
                 if (mod.Api != null && ObjectCacheUtil.TryGet<Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>>(mod.Api, pair.Key) is { } current &&
                     ReferenceEquals(current, pair.Value))
@@ -213,7 +213,11 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         return value;
     }
 
-    public void Reset() => Volatile.Write(ref store, null);
+    public void Reset()
+    {
+        Current?.Disable();
+        Volatile.Write(ref store, null);
+    }
     public void Disable() => Current?.Disable();
 
     public string Stats() => Current is { } current
