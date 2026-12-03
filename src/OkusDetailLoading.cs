@@ -97,8 +97,14 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
                 nameof(EnterHotkey), finalizer: nameof(ExitHotkey)))
             mod.Patch(DialogType, nameof(GuiDialogHandbook.OnGuiOpened), [], hooks, transpiler: nameof(DeferOverview));
         if (enabled && mod.Config.AsyncDetailSections)
+        {
             mod.Patch(typeof(CairoFont), nameof(CairoFont.GetTextExtents), [typeof(string)],
                 typeof(OkusCairoGate), nameof(OkusCairoGate.Begin), finalizer: nameof(OkusCairoGate.End));
+            mod.Patch(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string)],
+                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadMark));
+            mod.Patch(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string), typeof(object)],
+                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadMark));
+        }
     }
 
     private static void EnterHotkey(out bool __state)
