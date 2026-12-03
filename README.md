@@ -55,10 +55,13 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 
 ## Compatibility
 
+All compatibility checks are optional and runtime-only. `modinfo.json` depends only on the game; Okus has no hard dependency on any compatibility mod.
+
 - Harmony patches limit selected vanilla scans to candidate data and keep vanilla matching and page composition
 - Defers to other Harmony owners on shared handbook methods
-- Stages grouped weapon pages from OverhaulLib Legacy Compat and preserves its grouped recipe matching
-- Attribute Rendering Library 3.2.0 supported, with variant filtering and live property suppliers preserved
+- Unknown or changed foreign patches disable the affected index optimization and fall back to vanilla behavior
+- Stages grouped weapon pages from OverhaulLib Legacy Compat and preserves its grouped recipe matching when detected
+- Attribute Rendering Library 3.2.0 supported through its public handbook and property interfaces, with variant filtering and live property suppliers preserved
 - OverhaulLib and Toolsmith key-preserving `Equals` prefixes keep the detail index enabled, while definite worker grid matches are disabled so final equality checks stay live
 - Toolsmith's modular-part wet-transition postfix is kept live: affected modular-part sources stay in the live processing scan instead of being treated as static
 - Astro's Handbook Loading Fix empty-search patch is recognized, so its vanilla empty-search optimization and Okus async filtering can coexist
@@ -83,11 +86,21 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 2. Hover an inventory item and press **H**, close the handbook and repeat with the same items, including recipe-heavy ones
 3. Run `.okus detail` for method timings, staged page counts, worker-resolved grid matches, and peak time for each section, the report also appears in the client log
 4. For a vanilla detail baseline, restart with `"AsyncDetailGeneration": false`, `"ReverseIndexing": false`, and OptiTime handbook optimizations disabled, repeat in the same world with the same items
+5. The index can report `keyed equality patches` when OverhaulLib or Toolsmith key-preserving equality hooks are active
 
-If `compose GUI` remains high with progressive compose on, check for other handbook or GUI mods patching the same composer before changing Okus.
+The detail sections are batched at section boundaries. `creation recipes` is one section call and is not internally time-sliced; the detail index prunes its source list, but a large remaining list can still be the peak. The final richtext compose is progressive when enabled.
+
+If `compose GUI` or `creation recipes` remains high with the index ready, inspect foreign handbook or GUI patches before changing Okus.
 
 ## Build
 
 `dotnet build -c Release`
 
 `dotnet run --project tests -c Release`
+
+The installed OverhaulLib/Toolsmith compatibility check is optional:
+
+```powershell
+$env:OKUS_TEST_MODS = "$env:APPDATA\RiftLauncherInstallations\My-New-Installation\.extract"
+dotnet run --project tests -c Release
+```
