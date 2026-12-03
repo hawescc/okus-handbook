@@ -15,7 +15,8 @@ Client-side handbook performance mod for Vintage Story **1.22.7**
 - Prepares cooking-recipe valid-stack tables for meal pages on a worker and, when no foreign meal generator owns the method, shares them with the game's handbook cache so food pages do not rescan every stack for every ingredient
 - Skips per-frame rendering of handbook item/tooltip components that are scrolled outside the frame
 - Caps the ingredient icon list on meal recipe pages and reports how many variants were hidden
-- Builds the creation and ingredient-for sections on a worker, with shared Cairo text measurement gated against the client renderer
+- Builds the creation and ingredient-for sections on a worker, with shared Cairo text measurement and worker text textures handed back to the client thread
+- Caps oversized recipe lists and makes the cap expandable in clickable chunks
 - Defers overview setup on hover-H until the overview is shown
 
 ## Install
@@ -60,7 +61,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - `MealRecipeCache` prepares cooking-recipe valid-stack tables on a worker and publishes them under the game's own `valstacksbying-*` keys; skips preparation and publication when another mod owns `GenerateRandomMeal`, and removes tables it published if a foreign patch appears later
 - `CullHandbookRendering` skips the per-frame render/tooltip pass for rich-text item components outside the frame, keeping large meal pages responsive while scrolling
 - `MealIngredientDisplayLimit` caps how many ingredient variants are drawn per required/optional ingredient on meal recipe pages; `0` keeps every variant. Nutrition facts still use the full list
-- `AsyncDetailSections` builds `creation recipes` and `ingredient recipes` on a worker while the loading page is shown; shared text measurement is serialized with the client renderer. Set `false` to keep both sections synchronous
+- `AsyncDetailSections` builds `creation recipes` and `ingredient recipes` on a worker while the loading page is shown; Cairo text measurement is serialized with the client renderer, and worker text textures are filled on the client thread before compose. Set `false` to keep both sections synchronous
 - `DetailSectionLimit` caps each of those two worker-built section lists before the final GUI compose and appends a clickable `+N more entries (click to expand)` link; each click raises that page's cap by one chunk instead of rebuilding the full list; `0` keeps every entry
 - `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
 - `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active
@@ -75,7 +76,7 @@ All compatibility checks are optional and runtime-only. `modinfo.json` depends o
 - Defers to other Harmony owners on shared handbook methods
 - Unknown or changed foreign patches disable the affected index optimization and fall back to vanilla behavior
 - Stages grouped weapon pages from OverhaulLib Legacy Compat and preserves its grouped recipe matching when detected
-- Attribute Rendering Library 3.2.0 supported through its public handbook and property interfaces, with variant filtering and live property suppliers preserved
+- Attribute Rendering Library 3.2.0 supported through its public handbook and property interfaces, including its `Block.GetDropsForHandbook` postfix and `ItemStack.ItemAttributes` redirection, with variant filtering and live property suppliers preserved
 - OverhaulLib and Toolsmith key-preserving `Equals` prefixes keep the detail index enabled, while definite worker grid matches are disabled so final equality checks stay live
 - Toolsmith's modular-part wet-transition postfix is kept live: affected modular-part sources stay in the live processing scan instead of being treated as static
 - Astro's Handbook Loading Fix empty-search patch is recognized, so its vanilla empty-search optimization and Okus async filtering can coexist
@@ -102,9 +103,11 @@ All compatibility checks are optional and runtime-only. `modinfo.json` depends o
 4. For a vanilla detail baseline, restart with `"AsyncDetailGeneration": false`, `"ReverseIndexing": false`, and OptiTime handbook optimizations disabled, repeat in the same world with the same items
 5. The index can report `keyed equality patches` when OverhaulLib or Toolsmith key-preserving equality hooks are active
 
-The detail sections are batched at section boundaries. `creation recipes` is one section call and is not internally time-sliced; the detail index prunes its source list, but a large remaining list can still be the peak. The final richtext compose is progressive when enabled.
+With `AsyncDetailSections`, `creation recipes` and `ingredient recipes` are built together on a worker and appended when ready; `DetailSectionLimit` caps each returned list. The cap link expands the page by one chunk per click instead of rebuilding the full list.
 
-If `compose GUI` or `creation recipes` remains high with the index ready, inspect foreign handbook or GUI patches before changing Okus. If `ingredient recipes` is still high on food items, check the `.okus detail` meal-table counters; a miss means the game asked for a recipe before the table was prepared and fell back to its own scan.
+Final GUI composition and texture upload still run on the client thread. `ExperimentalProgressiveCompose` splits rich-text drawing across frames, but not composer layout, surface allocation, or `genTexture`. Use the `.okus detail` composer and richtext peaks to separate those costs.
+
+If a section still blocks, first confirm `Detail index: ready` and check for the `incremental detail loading failed; using vanilla` log line. A fallback makes the sections synchronous again.
 
 > **1.23 note:** Some of these optimizations may be replaced by game changes in the next release patch. Re-check the detail staging, recipe indexes, and meal tables against 1.23 before carrying them forward.
 
