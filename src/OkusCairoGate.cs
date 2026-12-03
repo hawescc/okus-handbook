@@ -10,13 +10,13 @@ internal static class OkusCairoGate
 {
     private static readonly object Gate = new();
 
-    internal static void Begin(out bool __state)
+    public static void Begin(out bool __state)
     {
         Monitor.Enter(Gate);
         __state = true;
     }
 
-    internal static void End(bool __state)
+    public static void End(bool __state)
     {
         if (__state) Monitor.Exit(Gate);
     }

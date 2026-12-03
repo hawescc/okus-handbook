@@ -21,6 +21,7 @@ public sealed class OkusHandbookConfig
     public bool CullHandbookRendering { get; set; } = true;
     public int MealIngredientDisplayLimit { get; set; } = 24;
     public bool AsyncDetailSections { get; set; } = true;
+    public int DetailSectionLimit { get; set; } = 200;
     public bool ExperimentalProgressiveCompose { get; set; } = false;
     public int ProgressiveComposeBatchSize { get; set; } = 64;
     public bool DebugLogging { get; set; } = false;
@@ -86,6 +87,7 @@ public sealed class OkusHandbookSystem : ModSystem
         Config.DetailBatchSize = Math.Clamp(Config.DetailBatchSize, 1, 8192);
         Config.ProgressiveComposeBatchSize = Math.Clamp(Config.ProgressiveComposeBatchSize, 1, 4096);
         Config.MealIngredientDisplayLimit = Math.Clamp(Config.MealIngredientDisplayLimit, 0, 4096);
+        Config.DetailSectionLimit = Math.Clamp(Config.DetailSectionLimit, 0, 4096);
         Config.DetailOptimizer = string.Equals(Config.DetailOptimizer, "optitime", StringComparison.OrdinalIgnoreCase) ? "optitime" : "okus";
     }
 

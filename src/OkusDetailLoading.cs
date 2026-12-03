@@ -302,8 +302,18 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             var created = new List<RichTextComponentBase>();
             bool afterCreated = (bool)Created.Invoke(job.Behavior,
                 [api, stacks, open, stack, created, top, containers, fuels, molds, anvils, afterIngredient])!;
-            return new Bulk(ingredient, created, afterCreated);
+            return new Bulk(Cap(ingredient, api), Cap(created, api), afterCreated);
         });
+    }
+
+    private List<RichTextComponentBase> Cap(List<RichTextComponentBase> components, ICoreClientAPI api)
+    {
+        int limit = mod.Config.DetailSectionLimit;
+        if (limit <= 0 || components.Count <= limit) return components;
+        int hidden = components.Count - limit;
+        components.RemoveRange(limit, hidden);
+        components.Add(new RichTextComponent(api, $"+{hidden} more entries\n", CairoFont.WhiteSmallText()));
+        return components;
     }
 
     private IEnumerable<string> Generate(Pending job, ItemStack[] candidates)
