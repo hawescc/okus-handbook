@@ -42,6 +42,8 @@ internal sealed class OkusDetailProfile(OkusHandbookSystem mod)
         Add(typeof(CollectibleBehaviorHandbookTextAndExtraInfo), "addStoredInInfo", OkusDetail.StorageArgs);
         Add(typeof(SlideshowGridRecipeTextComponent), "MatchIngredients",
             [typeof(IWorldAccessor), typeof(IRecipeIngredient), typeof(ItemStack[])]);
+        Add(typeof(GuiElementRichtext), nameof(GuiElementRichtext.CalcHeightAndPositions), []);
+        Add(typeof(GuiElementRichtext), nameof(GuiElementRichtext.genTexture), []);
     }
 
     private void Add(Type type, string name, Type[] args)
