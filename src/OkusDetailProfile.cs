@@ -42,6 +42,10 @@ internal sealed class OkusDetailProfile(OkusHandbookSystem mod)
         Add(typeof(CollectibleBehaviorHandbookTextAndExtraInfo), "addStoredInInfo", OkusDetail.StorageArgs);
         Add(typeof(SlideshowGridRecipeTextComponent), "MatchIngredients",
             [typeof(IWorldAccessor), typeof(IRecipeIngredient), typeof(ItemStack[])]);
+        Add(typeof(RecipeBase), nameof(RecipeBase.GenerateOutputStack), [typeof(ItemSlot[]), typeof(ItemSlot)]);
+        Add(typeof(CraftingRecipeIngredient), nameof(CraftingRecipeIngredient.SatisfiesAsIngredient),
+            [typeof(ItemStack), typeof(bool)]);
+        Add(typeof(CairoFont), nameof(CairoFont.GetTextExtents), [typeof(string)]);
         Add(typeof(GuiElementRichtext), nameof(GuiElementRichtext.CalcHeightAndPositions), []);
         Add(typeof(GuiElementRichtext), nameof(GuiElementRichtext.genTexture), []);
     }
