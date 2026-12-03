@@ -60,6 +60,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - Stages grouped weapon pages from OverhaulLib Legacy Compat and preserves its grouped recipe matching
 - Attribute Rendering Library 3.2.0 supported, with variant filtering and live property suppliers preserved
 - OverhaulLib and Toolsmith key-preserving `Equals` prefixes keep the detail index enabled, while definite worker grid matches are disabled so final equality checks stay live
+- Toolsmith's modular-part wet-transition postfix is kept live: affected modular-part sources stay in the live processing scan instead of being treated as static
 - Astro's Handbook Loading Fix empty-search patch is recognized, so its vanilla empty-search optimization and Okus async filtering can coexist
 - Built for 1.22.7, 1.23 untested
 - Indexes refresh on handbook reload, world changes, and recipe collection changes, use `/debug reloadhandbook` after a mod edits existing registry entries in place

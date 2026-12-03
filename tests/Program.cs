@@ -88,6 +88,8 @@ static class Program
                     throw new Exception($"ARL field {field} was not reset on LeaveWorld");
             Console.WriteLine("PASS ARL adapter lifecycle reset");
             VerifyAstroCompatibility(mod);
+            if (Environment.GetEnvironmentVariable("OKUS_TEST_MODS") is { } modsPath)
+                VerifyInstalledKeyedPatches(mod, modsPath);
             VerifyRepeatedComposeGuard(mod);
             VerifyDetailPatches(mod);
             VerifyWorkerRecipeResolution(mod);
@@ -98,6 +100,41 @@ static class Program
         {
             Console.WriteLine("FAIL " + ex);
             return 1;
+        }
+    }
+
+    static void VerifyInstalledKeyedPatches(Assembly mod, string modsPath)
+    {
+        var toolsmith = Assembly.LoadFrom(Path.Combine(modsPath, "toolsmith-1.2.20", "Toolsmith.dll"));
+        var overhaul = Assembly.LoadFrom(Path.Combine(modsPath, "overhaulliblegacycompat-1.2.17", "OverhaullibLegacyCompat.dll"));
+        var equals = AccessTools.DeclaredMethod(typeof(CollectibleObject), nameof(CollectibleObject.Equals),
+            [typeof(ItemStack), typeof(ItemStack), typeof(string[])]);
+        var transition = AccessTools.DeclaredMethod(typeof(CollectibleObject), nameof(CollectibleObject.GetTransitionableProperties),
+            [typeof(IWorldAccessor), typeof(ItemStack), typeof(Vintagestory.API.Common.Entities.Entity)]);
+        var overhaulPrefix = AccessTools.DeclaredMethod(overhaul.GetType("CombatOverhaul.Integration.ChainQuenchStackMatchPatch", true), "Prefix");
+        var toolsmithEquals = AccessTools.DeclaredMethod(toolsmith.GetType("Toolsmith.ToolTinkering.ToolTinkeringCraftingPatches", true),
+            "EqualsModularPartPrefix");
+        var toolsmithTransition = AccessTools.DeclaredMethod(toolsmith.GetType("Toolsmith.ToolTinkering.ToolTinkeringTransitionalPropsPatches", true),
+            "ToolPartTransitionalOverridePostfix");
+        var first = new Harmony("OverhaulLib:Transpilers");
+        var second = new Harmony("toolsmith");
+        try
+        {
+            first.Patch(equals, prefix: new HarmonyMethod(overhaulPrefix));
+            second.Patch(equals, prefix: new HarmonyMethod(toolsmithEquals));
+            second.Patch(transition, postfix: new HarmonyMethod(toolsmithTransition));
+            var detail = mod.GetType("OkusHandbook.OkusDetail", true)!;
+            var check = AccessTools.DeclaredMethod(detail, "IncompatibleDependency");
+            object?[] args = [null, null, null];
+            var result = check.Invoke(null, args);
+            if (result != null || args[1] is not true || args[2] is not true)
+                throw new Exception($"Installed Toolsmith/Overhaul patch set still disables the index: {result}");
+            Console.WriteLine("PASS installed Toolsmith/Overhaul patches keep index enabled with live transitions");
+        }
+        finally
+        {
+            first.UnpatchAll("OverhaulLib:Transpilers");
+            second.UnpatchAll("toolsmith");
         }
     }
 
@@ -298,7 +335,7 @@ static class Program
                 arl.Patch(target, postfix: new HarmonyMethod(AccessTools.DeclaredMethod(type, "Postfix")));
             }
             var check = AccessTools.DeclaredMethod(detail, "IncompatibleDependency");
-            object?[] supplier = [null, null];
+            object?[] supplier = [null, null, null];
             if (check.Invoke(null, supplier) != null ||
                 !ReferenceEquals(supplier[0], assembly.GetType("AttributeRenderingLibrary.IPropertiesSupplier")))
                 throw new Exception("The installed ARL property hooks still disabled the detail indexes.");

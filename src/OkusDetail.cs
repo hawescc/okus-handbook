@@ -119,6 +119,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         public GroupedRecipes? Groups;
         public Type? ArlSupplier;
         public bool KeyedEquality;
+        public bool LiveTransitions;
         public readonly Dictionary<long, HashSet<long>> VoxelInputsByOutput = [];
         public Index? Index;
         public volatile bool CalculationFailed;
@@ -229,7 +230,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                     unavailable = "too many sources";
                 Type? arlSupplier = null;
                 bool keyedEquality = false;
-                if (unavailable == null && IncompatibleDependency(out arlSupplier, out keyedEquality) is { } patched)
+                bool liveTransitions = false;
+                if (unavailable == null && IncompatibleDependency(out arlSupplier, out keyedEquality, out liveTransitions) is { } patched)
                     unavailable = $"foreign patch on {patched.DeclaringType?.Name}.{patched.Name} ({string.Join(", ", Harmony.GetPatchInfo(patched)?.Owners ?? [])})";
                 else if (Dependencies.Any(method => method == null))
                     unavailable = "game method missing";
@@ -241,7 +243,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 build = new Build(stacks, recipes, ingredients, world, mod.Config.AsyncDetailGeneration)
                 {
                     ArlSupplier = arlSupplier,
-                    KeyedEquality = keyedEquality
+                    KeyedEquality = keyedEquality,
+                    LiveTransitions = liveTransitions
                 };
                 if (SupportsCreatedBy(out var groupingAssembly)) build.Groups = GroupedRecipes.Resolve(groupingAssembly);
                 if (mod.Config.AsyncDetailGeneration)
@@ -365,6 +368,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             (!vanillaBehaviors || !vanillaInterfaces || supplier.IsInstanceOfType(collectible) ||
                 collectible.CollectibleBehaviors.Any(supplier.IsInstanceOfType) ||
                 block?.BlockBehaviors.Any(supplier.IsInstanceOfType) == true);
+        bool liveTransition = job.LiveTransitions && collectible.CollectibleBehaviors.Any(behavior =>
+            behavior.GetType().FullName == "Toolsmith.Client.Behaviors.ModularPartRenderingFromAttributes");
         bool overview = arlProperties || !vanillaCombustible || combustible != null ||
             attributes?.KeyExists("cookingContainerSlots") == true || collectible is BlockToolMold or BlockIngotMold or BlockAnvil;
 
@@ -392,7 +397,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 vanillaCombustible && Uses(job, collectible, Grinding) && Uses(job, collectible, Crushing)
                 && Uses(job, collectible, Transition) && Uses(job, collectible, Tags)
                 && vanillaBehaviors && vanillaInterfaces;
-        if (arlProperties || !staticProcessing || !Uses(job, collectible, EqualsStack)
+        if (arlProperties || liveTransition || !staticProcessing || !Uses(job, collectible, EqualsStack)
             || collectible is BlockFruitPress or BlockQuern or ItemOre or IAnvilWorkable
             || combustible?.SmeltedStack?.ResolvedItemStack?.Collectible is ItemIngot
             || collectible.CollectibleBehaviors.Any(b => b is IAnvilWorkable or CollectibleBehaviorSqueezable or CollectibleBehaviorGroundStoredProcessable)
@@ -638,10 +643,21 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         return saw;
     }
 
-    private static MethodInfo? IncompatibleDependency(out Type? arlSupplier, out bool keyedEquality)
+    private static bool IsToolsmithTransitionPatch(HarmonyLib.Patch patch)
+    {
+        var hook = patch.PatchMethod;
+        var type = hook.DeclaringType;
+        return string.Equals(patch.owner, "toolsmith", StringComparison.OrdinalIgnoreCase) &&
+            hook.Name == "ToolPartTransitionalOverridePostfix" &&
+            type?.FullName == "Toolsmith.ToolTinkering.ToolTinkeringTransitionalPropsPatches" &&
+            type.Assembly.GetName().Name == "Toolsmith";
+    }
+
+    private static MethodInfo? IncompatibleDependency(out Type? arlSupplier, out bool keyedEquality, out bool liveTransitions)
     {
         arlSupplier = null;
         keyedEquality = false;
+        liveTransitions = false;
         foreach (var method in Dependencies)
         {
             if (method == null) continue;
@@ -662,6 +678,11 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 if (patch.owner == OkusHandbookSystem.Id) continue;
                 var hook = patch.PatchMethod;
                 var type = hook.DeclaringType;
+                if (method == Transition && IsToolsmithTransitionPatch(patch))
+                {
+                    liveTransitions = true;
+                    continue;
+                }
                 if (patch.owner != "attributerenderinglibrary" || hook.Name != "Postfix" ||
                     type?.FullName != $"AttributeRenderingLibrary.HarmonyPatches.Properties.CollectibleObject_{method.Name}_Patch" ||
                     type.Assembly.GetName().Name != "AttributeRenderingLibrary") return method;
@@ -709,8 +730,9 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             }
             if (stacks != null && !ReferenceEquals(stacks, build.Stacks)) return null;
             return Volatile.Read(ref build.Index) != null &&
-                IncompatibleDependency(out var supplier, out var keyedEquality) == null &&
-                supplier == build.ArlSupplier && keyedEquality == build.KeyedEquality ? build : null;
+                IncompatibleDependency(out var supplier, out var keyedEquality, out var liveTransitions) == null &&
+                supplier == build.ArlSupplier && keyedEquality == build.KeyedEquality &&
+                liveTransitions == build.LiveTransitions ? build : null;
         }
         catch (Exception ex)
         {
