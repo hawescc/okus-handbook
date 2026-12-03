@@ -13,6 +13,7 @@ Client-side handbook performance mod for Vintage Story **1.22.7**
 - Resolves definite grid recipe matches and counts clay recipe voxels on a worker, custom matching and page composition run on the client thread
 - Looks up knapping, clay forming, smithing, cooking, and barrel recipe candidates on the worker for both recipe directions
 - Prepares cooking-recipe valid-stack tables for meal pages on a worker and, when no foreign meal generator owns the method, shares them with the game's handbook cache so food pages do not rescan every stack for every ingredient
+- Skips per-frame rendering of handbook item/tooltip components that are scrolled outside the frame
 - Defers overview setup on hover-H until the overview is shown
 
 ## Install
@@ -35,6 +36,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
   "DetailBatchSize": 512,
   "CacheDetailData": true,
   "MealRecipeCache": true,
+  "CullHandbookRendering": true,
   "ExperimentalProgressiveCompose": false,
   "ProgressiveComposeBatchSize": 64,
   "DebugLogging": false,
@@ -51,6 +53,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - `DetailBatchSize` caps the number of sources read per tick when batching is enabled, capture yields after roughly 2 ms
 - `CacheDetailData` reuses candidate lists across page opens and allows disk reuse with `PersistentCaching` in single player
 - `MealRecipeCache` prepares cooking-recipe valid-stack tables on a worker and publishes them under the game's own `valstacksbying-*` keys; skips preparation and publication when another mod owns `GenerateRandomMeal`, and removes tables it published if a foreign patch appears later
+- `CullHandbookRendering` skips the per-frame render/tooltip pass for rich-text item components outside the frame, keeping large meal pages responsive while scrolling
 - `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
 - `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active
 - `DebugLogging`: extra patch/cache details in the client log

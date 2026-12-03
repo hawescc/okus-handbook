@@ -18,6 +18,7 @@ public sealed class OkusHandbookConfig
     public int DetailBatchSize { get; set; } = 512;
     public bool CacheDetailData { get; set; } = true;
     public bool MealRecipeCache { get; set; } = true;
+    public bool CullHandbookRendering { get; set; } = true;
     public bool ExperimentalProgressiveCompose { get; set; } = false;
     public int ProgressiveComposeBatchSize { get; set; } = 64;
     public bool DebugLogging { get; set; } = false;
@@ -40,6 +41,7 @@ public sealed class OkusHandbookSystem : ModSystem
     internal OkusDetailProfile? DetailProfile { get; private set; }
     internal OkusDetailLoading? DetailLoading { get; private set; }
     internal OkusProgressive? Progressive { get; private set; }
+    internal OkusCulling? Culling { get; private set; }
     internal bool OnMainThread => Environment.CurrentManagedThreadId == RuntimeEnv.MainThreadId;
 
     public override bool ShouldLoad(EnumAppSide forSide) => forSide == EnumAppSide.Client;
@@ -60,6 +62,8 @@ public sealed class OkusHandbookSystem : ModSystem
             TrySetup("staged detail loading", () => (DetailLoading = new(this)).Install());
         if (Config.ExperimentalProgressiveCompose)
             TrySetup("progressive detail compose", () => (Progressive = new(this)).Install());
+        if (Config.CullHandbookRendering)
+            TrySetup("handbook render culling", () => (Culling = new(this)).Install());
         TrySetup("chat command", RegisterCommand);
     }
 
@@ -104,7 +108,8 @@ public sealed class OkusHandbookSystem : ModSystem
         {
             string report = $"{DetailProfile?.Stats() ?? "detail timings unavailable"}\n" +
                 $"{Detail?.Stats() ?? "detail indexing off"}\n{DetailLoading?.Stats() ?? "staged details off"}\n" +
-                $"{Progressive?.Stats() ?? "progressive compose off"}";
+                $"{Progressive?.Stats() ?? "progressive compose off"}\n" +
+                $"{Culling?.Stats() ?? "render culling off"}";
             Api.Logger.Notification($"[Okus Handbook] {report}");
             return TextCommandResult.Success(report);
         }).EndSubCommand();
@@ -114,6 +119,7 @@ public sealed class OkusHandbookSystem : ModSystem
             DetailProfile?.Reset();
             DetailLoading?.ResetStats();
             Progressive?.ResetStats();
+            Culling?.ResetStats();
             return TextCommandResult.Success("Handbook timing counters reset.");
         }).EndSubCommand();
         cmd.BeginSubCommand("benchmark").WithDescription("Compare vanilla and Okus search on up to 4,000 live pages").HandleWith(_ =>

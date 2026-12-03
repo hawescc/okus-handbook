@@ -93,6 +93,7 @@ static class Program
             VerifyRepeatedComposeGuard(mod);
             VerifyDetailPatches(mod);
             VerifyMealCache(mod);
+            VerifyCulling(mod);
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
             return 0;
@@ -198,6 +199,26 @@ static class Program
             RuntimeEnv.MainThreadId = oldMainThread;
             current.SetValue(null, oldCurrent);
         }
+    }
+
+    static void VerifyCulling(Assembly mod)
+    {
+        var type = mod.GetType("OkusHandbook.OkusCulling", true)!;
+        var culling = Activator.CreateInstance(type, [new OkusHandbook.OkusHandbookSystem()])!;
+        AccessTools.DeclaredMethod(type, "Install")!.Invoke(culling, null);
+        try
+        {
+            Type[] args = [typeof(float), typeof(double), typeof(double), typeof(double)];
+            foreach (var component in new[] { typeof(SlideshowItemstackTextComponent), typeof(ItemstackTextComponent),
+                typeof(MealstackTextComponent) })
+            {
+                var method = AccessTools.DeclaredMethod(component, nameof(RichTextComponentBase.RenderInteractiveElements), args);
+                if (method == null || !(Harmony.GetPatchInfo(method)?.Prefixes.Any(patch => patch.owner == "okushandbook") ?? false))
+                    throw new Exception($"offscreen culling did not attach to {component.Name}");
+            }
+            Console.WriteLine("PASS offscreen rich-text culling hooks attach");
+        }
+        finally { new Harmony("okushandbook").UnpatchAll("okushandbook"); }
     }
 
     static void VerifyMealCache(Assembly mod)
