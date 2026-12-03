@@ -48,6 +48,8 @@ internal sealed class OkusDetailProfile(OkusHandbookSystem mod)
         Add(typeof(CairoFont), nameof(CairoFont.GetTextExtents), [typeof(string)]);
         Add(typeof(GuiElementRichtext), nameof(GuiElementRichtext.CalcHeightAndPositions), []);
         Add(typeof(GuiElementRichtext), nameof(GuiElementRichtext.genTexture), []);
+        Add(typeof(GuiElementRichtext), nameof(GuiElementRichtext.Compose), [typeof(bool)]);
+        Add(typeof(GuiComposer), nameof(GuiComposer.Compose), [typeof(bool)]);
     }
 
     private void Add(Type type, string name, Type[] args)
