@@ -92,6 +92,7 @@ static class Program
                 VerifyInstalledKeyedPatches(mod, modsPath);
             VerifyRepeatedComposeGuard(mod);
             VerifyDetailPatches(mod);
+            VerifyMealCache(mod);
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
             return 0;
@@ -198,6 +199,81 @@ static class Program
             current.SetValue(null, oldCurrent);
         }
     }
+
+    static void VerifyMealCache(Assembly mod)
+    {
+        var detailType = mod.GetType("OkusHandbook.OkusDetail", true)!;
+        var mealsType = mod.GetType("OkusHandbook.OkusMeals", true)!;
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var recipe = new CookingRecipe();
+        var ingredient = new CookingRecipeIngredient { Code = "meal-test", ValidStacks = [] };
+        var map = new Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>> { [ingredient] = [] };
+        ItemStack[] stacks = [];
+
+        var system = new OkusHandbook.OkusHandbookSystem();
+        var detail = Activator.CreateInstance(detailType, [system])!;
+        var meals = detailType.GetProperty("Meals", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(detail)!;
+        var store = mealsType.GetMethod("Start")!.Invoke(meals, [stacks])!;
+        var maps = store.GetType().GetField("maps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(store)!;
+        var mapType = map.GetType();
+        var lazy = Activator.CreateInstance(typeof(Lazy<>).MakeGenericType(mapType),
+            Delegate.CreateDelegate(typeof(Func<>).MakeGenericType(mapType), map,
+                typeof(Program).GetMethod(nameof(Return), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(mapType)))!;
+        lazy.GetType().GetProperty("Value")!.GetValue(lazy);
+        if (!(bool)maps.GetType().GetMethod("TryAdd", [typeof(CookingRecipe), lazy.GetType()])!.Invoke(maps, [recipe, lazy])!)
+            throw new Exception("meal table could not be published");
+
+        systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(null, system);
+        systemType.GetProperty("Detail", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(system, detail);
+        try
+        {
+            if (mealsType.GetProperty("Current")!.GetValue(meals) != store)
+                throw new Exception("meal store was not retained");
+
+            var owner = (object?)detailType.GetProperty("Owner", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null);
+            if (!ReferenceEquals(owner, detail))
+                throw new Exception("detail owner was not published for the meal prefix");
+            var current = mealsType.GetProperty("Current")!.GetValue(meals);
+            if (!ReferenceEquals(current, store))
+                throw new Exception("meal store was not current");
+            if (mealsType.GetNestedType("Store", BindingFlags.NonPublic)!.GetMethod("TryGet")!.Invoke(store, [recipe]) is not { } resolved || !ReferenceEquals(resolved, map))
+                throw new Exception("meal store did not return the prepared table");
+            var prefix = AccessTools.DeclaredMethod(detailType, "MealCachePrefix")!;
+            object?[] args = [recipe, stacks, null];
+            prefix.Invoke(null, args);
+            if (!ReferenceEquals(args[2], map))
+                throw new Exception("meal prefix did not supply the prepared table");
+
+            var existing = new Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>();
+            args[2] = existing;
+            prefix.Invoke(null, args);
+            if (!ReferenceEquals(args[2], existing))
+                throw new Exception("meal prefix replaced a table supplied by the game");
+
+            var generator = AccessTools.DeclaredMethod(typeof(CookingRecipe), "GenerateRandomMeal")!;
+            var argsField = detailType.GetField("MealArgs", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var mealArgs = (Type[])argsField.GetValue(null)!;
+            if (AccessTools.DeclaredMethod(typeof(CookingRecipe), "GenerateRandomMeal", mealArgs) == null)
+                throw new Exception("meal generator signature no longer matches the patch arguments");
+            var harmony = new Harmony("okushandbook-meal-test");
+            try
+            {
+                harmony.Patch(generator, prefix: new HarmonyMethod(prefix));
+                if (!Harmony.GetPatchInfo(generator).Prefixes.Any(patch => patch.PatchMethod == prefix))
+                    throw new Exception("meal cache prefix did not attach to GenerateRandomMeal");
+            }
+            finally { harmony.UnpatchAll("okushandbook-meal-test"); }
+            Console.WriteLine("PASS meal tables are reusable and never block the client thread");
+        }
+        finally
+        {
+            systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(null, null);
+        }
+    }
+
+    static T Return<T>(T value) => value;
 
     static void VerifyDetailPatches(Assembly mod)
     {

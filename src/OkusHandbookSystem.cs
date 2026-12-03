@@ -17,6 +17,7 @@ public sealed class OkusHandbookConfig
     public bool BatchDetailGeneration { get; set; } = true;
     public int DetailBatchSize { get; set; } = 512;
     public bool CacheDetailData { get; set; } = true;
+    public bool MealRecipeCache { get; set; } = true;
     public bool ExperimentalProgressiveCompose { get; set; } = false;
     public int ProgressiveComposeBatchSize { get; set; } = 64;
     public bool DebugLogging { get; set; } = false;

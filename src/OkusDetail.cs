@@ -46,6 +46,9 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private static readonly MethodInfo IngredientMatch = AccessTools.DeclaredMethod(typeof(CraftingRecipeIngredient),
         nameof(CraftingRecipeIngredient.SatisfiesAsIngredient), [typeof(ItemStack), typeof(bool)]);
     private static readonly Type[] SlideshowArgs = [typeof(IWorldAccessor), typeof(IRecipeIngredient), typeof(ItemStack[])];
+    private static readonly Type[] MealArgs = [typeof(ICoreAPI),
+        typeof(Dictionary<CookingRecipeIngredient, HashSet<ItemStack>>).MakeByRefType(), typeof(ItemStack[]), typeof(int), typeof(ItemStack)];
+    private static readonly MethodInfo MealGenerator = AccessTools.DeclaredMethod(typeof(CookingRecipe), "GenerateRandomMeal");
     private static readonly MethodInfo Satisfies = AccessTools.DeclaredMethod(typeof(CollectibleObject), nameof(CollectibleObject.Satisfies), [typeof(ItemStack), typeof(ItemStack)]);
     private static readonly MethodInfo EqualsStack = AccessTools.DeclaredMethod(typeof(CollectibleObject), nameof(CollectibleObject.Equals), [typeof(ItemStack), typeof(ItemStack), typeof(string[])]);
     private static readonly MethodInfo Drops = AccessTools.DeclaredMethod(typeof(Block), nameof(Block.GetDropsForHandbook), [typeof(ItemStack), typeof(IPlayer)]);
@@ -126,6 +129,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         public double BuildMs;
     }
 
+    internal OkusMeals Meals { get; } = new(mod);
     private Build? build;
     private Prepared? prepared;
     private HashSet<GridRecipe>? confirmedGrid;
@@ -170,6 +174,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         mod.Patch(Behavior, "addStorableInfo", StorageArgs, hooks, nameof(StoragePrefix));
         mod.Patch(Behavior, "addStoredInInfo", StorageArgs, hooks, nameof(StoredPrefix));
         mod.Patch(typeof(SlideshowGridRecipeTextComponent), "MatchIngredients", SlideshowArgs, hooks, nameof(SlideshowPrefix));
+        if (mod.Config.MealRecipeCache && MealGenerator != null && !OkusHandbookSystem.HasForeignPatches(MealGenerator))
+            mod.Patch(typeof(CookingRecipe), "GenerateRandomMeal", MealArgs, hooks, nameof(MealCachePrefix), priority: Priority.First);
         mod.Patch(typeof(ModSystemSurvivalHandbook), "Event_LevelFinalize", [], hooks, postfix: nameof(Warmup));
         mod.Patch(typeof(GuiDialogHandbook), "loadEntries", [], hooks, postfix: nameof(Reload));
     }
@@ -199,6 +205,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         Stop();
         if (build != null) Volatile.Write(ref build.Active, false);
         build = null;
+        Meals.Reset();
         unavailable = null;
         candidates.Clear();
         gridCandidates.Clear();
@@ -223,6 +230,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             {
                 var stacks = Snapshot(mod.Api);
                 if (stacks == null) return;
+                if (Meals.Current?.Stacks != stacks) Meals.Start(stacks);
                 var world = mod.Api.World;
                 var recipes = world.GridRecipes;
                 var ingredients = world.FastSearchRecipesByIngredient;
@@ -833,13 +841,19 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             && !OkusHandbookSystem.HasForeignPatches(TreeSubset);
         bool defaultEquality = Uses(job, target.Collectible, EqualsStack);
         long itemClass = ClassKey(target.Class);
-        return Task.Run(() => new Prepared(StackCandidates(job, index, Section.Overview, key), index, key,
-            StackCandidates(job, index, Section.Harvest, key),
-            job.AllProcessing ? stacks : StackCandidates(job, index, Section.Processing, key),
-            StackCandidates(job, index, Section.Storage, All),
-            resolveGrid ? OkusGridMatch.Resolve(job.GridFacts, GridPositions(index, key, GroupedRecipes.Key(group)), targetFacts) : null,
-            Positions(index.Ingredient, key).ToArray(), targetFacts, job.ClayVoxelCounts,
-            job.Registry?.Resolve(key, itemClass, defaultEquality)));
+        return Task.Run(() =>
+        {
+            var registry = job.Registry?.Resolve(key, itemClass, defaultEquality);
+            if (registry != null && mod.Config.MealRecipeCache && Meals.Current is { } store &&
+                CookingMatch != null && !OkusHandbookSystem.HasForeignPatches(CookingMatch))
+                store.Prepare(registry.Cooking.Select(mod.Api.GetCookingRecipes(), true));
+            return new Prepared(StackCandidates(job, index, Section.Overview, key), index, key,
+                StackCandidates(job, index, Section.Harvest, key),
+                job.AllProcessing ? stacks : StackCandidates(job, index, Section.Processing, key),
+                StackCandidates(job, index, Section.Storage, All),
+                resolveGrid ? OkusGridMatch.Resolve(job.GridFacts, GridPositions(index, key, GroupedRecipes.Key(group)), targetFacts) : null,
+                Positions(index.Ingredient, key).ToArray(), targetFacts, job.ClayVoxelCounts, registry);
+        });
     }
 
     internal bool RunStep(Prepared data, IEnumerator<string> steps)
@@ -874,6 +888,15 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             return;
 
         allStacks = [];
+    }
+
+    private static void MealCachePrefix(CookingRecipe __instance, ItemStack[] allstacks,
+        ref Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? cachedValidStacksByIngredient)
+    {
+        if (cachedValidStacksByIngredient != null) return;
+        var store = Owner?.Meals.Current;
+        if (store == null || !ReferenceEquals(store.Stacks, allstacks)) return;
+        if (store.TryGet(__instance) is { } table) cachedValidStacksByIngredient = table;
     }
 
     private static void SlideshowPrefix(MethodBase __originalMethod, IRecipeIngredient ingredient, ref ItemStack[]? allStacks)
@@ -1154,7 +1177,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         $"{queries:N0} queries, {hits:N0} candidate cache hits, {skipped:N0} candidates skipped; " +
         $"{captureMs:F1} ms captured ({maxCaptureMs:F2} ms peak batch), {build?.BuildMs ?? 0:F1} ms index build, " +
         $"{workerGridMatches:N0} grid matches resolved by worker" +
-        (build?.KeyedEquality == true ? ", keyed equality patches" : "");
+        (build?.KeyedEquality == true ? ", keyed equality patches" : "") + "\n" + Meals.Stats();
 
     private string IndexStatus() => unavailable ?? (failed || build?.CalculationFailed == true ? "unavailable after error" :
         build?.Index != null ? "ready" : "warming up");

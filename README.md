@@ -12,6 +12,7 @@ Client-side handbook performance mod for Vintage Story **1.22.7**
 - Shows a loading page for item details, prepares candidates on a worker, and runs client-thread sections across frames
 - Resolves definite grid recipe matches and counts clay recipe voxels on a worker, custom matching and page composition run on the client thread
 - Looks up knapping, clay forming, smithing, cooking, and barrel recipe candidates on the worker for both recipe directions
+- Prepares cooking-recipe valid-stack tables for meal pages on a worker and shares them with the game's handbook cache, so food pages do not rescan every stack for every ingredient
 - Defers overview setup on hover-H until the overview is shown
 
 ## Install
@@ -33,6 +34,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
   "BatchDetailGeneration": true,
   "DetailBatchSize": 512,
   "CacheDetailData": true,
+  "MealRecipeCache": true,
   "ExperimentalProgressiveCompose": false,
   "ProgressiveComposeBatchSize": 64,
   "DebugLogging": false,
@@ -48,6 +50,7 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - `BatchDetailGeneration` spreads client-thread capture over ticks
 - `DetailBatchSize` caps the number of sources read per tick when batching is enabled, capture yields after roughly 2 ms
 - `CacheDetailData` reuses candidate lists across page opens and allows disk reuse with `PersistentCaching` in single player
+- `MealRecipeCache` prepares cooking-recipe valid-stack tables on a worker and publishes them under the game's own `valstacksbying-*` keys; skips the patch when another handbook mod already owns `GenerateRandomMeal`
 - `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
 - `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active
 - `DebugLogging`: extra patch/cache details in the client log
@@ -84,13 +87,15 @@ All compatibility checks are optional and runtime-only. `modinfo.json` depends o
 
 1. In a loaded world, run `.okus detail` to check index readiness, then run `.okus reset-stats`
 2. Hover an inventory item and press **H**, close the handbook and repeat with the same items, including recipe-heavy ones
-3. Run `.okus detail` for method timings, staged page counts, worker-resolved grid matches, and peak time for each section, the report also appears in the client log
+3. Run `.okus detail` for method timings, staged page counts, worker-resolved grid matches, meal-table counts, and peak time for each section, the report also appears in the client log
 4. For a vanilla detail baseline, restart with `"AsyncDetailGeneration": false`, `"ReverseIndexing": false`, and OptiTime handbook optimizations disabled, repeat in the same world with the same items
 5. The index can report `keyed equality patches` when OverhaulLib or Toolsmith key-preserving equality hooks are active
 
 The detail sections are batched at section boundaries. `creation recipes` is one section call and is not internally time-sliced; the detail index prunes its source list, but a large remaining list can still be the peak. The final richtext compose is progressive when enabled.
 
-If `compose GUI` or `creation recipes` remains high with the index ready, inspect foreign handbook or GUI patches before changing Okus.
+If `compose GUI` or `creation recipes` remains high with the index ready, inspect foreign handbook or GUI patches before changing Okus. If `ingredient recipes` is still high on food items, check the `.okus detail` meal-table counters; a miss means the game asked for a recipe before the table was prepared and fell back to its own scan.
+
+> **1.23 note:** Some of these optimizations may be replaced by game changes in the next release patch. Re-check the detail staging, recipe indexes, and meal tables against 1.23 before carrying them forward.
 
 ## Build
 
