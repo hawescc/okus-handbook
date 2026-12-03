@@ -45,7 +45,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private bool enabled;
     private long started, completed, bypassed;
     private readonly Dictionary<string, double> peakSteps = [];
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> expanded = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> expanded = new(StringComparer.Ordinal);
 
     private sealed class Pending(GuiDialogHandbook dialog, GuiHandbookPage page, ItemSlot slot,
         CollectibleBehaviorHandbookTextAndExtraInfo behavior, ICoreClientAPI api, ItemStack[] stacks,
@@ -326,8 +326,13 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
     private List<RichTextComponentBase> Cap(List<RichTextComponentBase> components, ICoreClientAPI api, Pending job)
     {
-        int limit = mod.Config.DetailSectionLimit;
-        if (limit <= 0 || components.Count <= limit || expanded.ContainsKey(job.Page.PageCode ?? "")) return components;
+        int baseLimit = mod.Config.DetailSectionLimit;
+        if (baseLimit <= 0) return components;
+        string code = job.Page.PageCode ?? "";
+        int limit = baseLimit;
+        if (expanded.TryGetValue(code, out int extra))
+            limit = (int)Math.Min(int.MaxValue, (long)baseLimit * (extra + 1L));
+        if (components.Count <= limit) return components;
         int hidden = components.Count - limit;
         components.RemoveRange(limit, hidden);
         components.Add(new LinkTextComponent(api, $"+{hidden} more entries (click to expand)\n", CairoFont.WhiteSmallText(),
@@ -338,7 +343,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static void Expand(Pending job)
     {
         if (Owner is not { } owner || job.Page.PageCode is not { } code) return;
-        owner.expanded.TryAdd(code, 0);
+        owner.expanded.AddOrUpdate(code, 1, (_, value) => value + 1);
         job.Dialog.ReloadPage();
     }
 
