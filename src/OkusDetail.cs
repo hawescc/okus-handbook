@@ -118,6 +118,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         public bool AllProcessing;
         public GroupedRecipes? Groups;
         public Type? ArlSupplier;
+        public bool KeyedEquality;
         public readonly Dictionary<long, HashSet<long>> VoxelInputsByOutput = [];
         public Index? Index;
         public volatile bool CalculationFailed;
@@ -227,7 +228,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 if (stacks.Length > MaxSources || recipes.Count > MaxSources || ingredients.Count > MaxSources)
                     unavailable = "too many sources";
                 Type? arlSupplier = null;
-                if (unavailable == null && IncompatibleDependency(out arlSupplier) is { } patched)
+                bool keyedEquality = false;
+                if (unavailable == null && IncompatibleDependency(out arlSupplier, out keyedEquality) is { } patched)
                     unavailable = $"foreign patch on {patched.DeclaringType?.Name}.{patched.Name} ({string.Join(", ", Harmony.GetPatchInfo(patched)?.Owners ?? [])})";
                 else if (Dependencies.Any(method => method == null))
                     unavailable = "game method missing";
@@ -236,7 +238,11 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                     Stop();
                     return;
                 }
-                build = new Build(stacks, recipes, ingredients, world, mod.Config.AsyncDetailGeneration) { ArlSupplier = arlSupplier };
+                build = new Build(stacks, recipes, ingredients, world, mod.Config.AsyncDetailGeneration)
+                {
+                    ArlSupplier = arlSupplier,
+                    KeyedEquality = keyedEquality
+                };
                 if (SupportsCreatedBy(out var groupingAssembly)) build.Groups = GroupedRecipes.Resolve(groupingAssembly);
                 if (mod.Config.AsyncDetailGeneration)
                 {
@@ -607,13 +613,44 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         _ => index.Slideshow
     };
 
-    private static MethodInfo? IncompatibleDependency(out Type? arlSupplier)
+    private static bool KeyPreservingEqualsPatches(MethodInfo method)
+    {
+        var info = Harmony.GetPatchInfo(method);
+        if (info == null) return false;
+        bool saw = false;
+        foreach (var patch in info.Prefixes)
+        {
+            if (patch.owner == OkusHandbookSystem.Id) continue;
+            var hook = patch.PatchMethod;
+            var type = hook.DeclaringType;
+            bool overhaul = patch.owner == "OverhaulLib:Transpilers" && hook.Name == "Prefix" &&
+                type?.FullName == "CombatOverhaul.Integration.ChainQuenchStackMatchPatch" &&
+                type.Assembly.GetName().Name == "OverhaullibLegacyCompat";
+            bool toolsmith = string.Equals(patch.owner, "toolsmith", StringComparison.OrdinalIgnoreCase) &&
+                hook.Name == "EqualsModularPartPrefix" &&
+                type?.FullName == "Toolsmith.ToolTinkering.ToolTinkeringCraftingPatches" &&
+                type.Assembly.GetName().Name == "Toolsmith";
+            if (!overhaul && !toolsmith) return false;
+            saw = true;
+        }
+        foreach (var patch in info.Postfixes.Concat(info.Transpilers).Concat(info.Finalizers))
+            if (patch.owner != OkusHandbookSystem.Id) return false;
+        return saw;
+    }
+
+    private static MethodInfo? IncompatibleDependency(out Type? arlSupplier, out bool keyedEquality)
     {
         arlSupplier = null;
+        keyedEquality = false;
         foreach (var method in Dependencies)
         {
             if (method == null) continue;
             if (!OkusHandbookSystem.HasForeignPatches(method)) continue;
+            if (method == EqualsStack && KeyPreservingEqualsPatches(method))
+            {
+                keyedEquality = true;
+                continue;
+            }
             if (method != Combustible && method != Grinding && method != Crushing && method != Transition && method != Tags)
                 return method;
 
@@ -672,7 +709,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             }
             if (stacks != null && !ReferenceEquals(stacks, build.Stacks)) return null;
             return Volatile.Read(ref build.Index) != null &&
-                IncompatibleDependency(out var supplier) == null && supplier == build.ArlSupplier ? build : null;
+                IncompatibleDependency(out var supplier, out var keyedEquality) == null &&
+                supplier == build.ArlSupplier && keyedEquality == build.KeyedEquality ? build : null;
         }
         catch (Exception ex)
         {
@@ -769,7 +807,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         long key = Key(target);
         string? group = job.Groups?.Code(target);
         var targetFacts = new OkusGridMatch.StackFacts(key, NativeAttributeCount(target), true, group);
-        bool resolveGrid = job.GridFacts.Length != 0 && TreeSubset != null && !OkusHandbookSystem.HasForeignPatches(TreeSubset);
+        bool resolveGrid = job.GridFacts.Length != 0 && !job.KeyedEquality && TreeSubset != null
+            && !OkusHandbookSystem.HasForeignPatches(TreeSubset);
         bool defaultEquality = Uses(job, target.Collectible, EqualsStack);
         long itemClass = ClassKey(target.Class);
         return Task.Run(() => new Prepared(StackCandidates(job, index, Section.Overview, key), index, key,
@@ -1092,7 +1131,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     public string Stats() => $"Detail index: {IndexStatus()}, " +
         $"{queries:N0} queries, {hits:N0} candidate cache hits, {skipped:N0} candidates skipped; " +
         $"{captureMs:F1} ms captured ({maxCaptureMs:F2} ms peak batch), {build?.BuildMs ?? 0:F1} ms index build, " +
-        $"{workerGridMatches:N0} grid matches resolved by worker";
+        $"{workerGridMatches:N0} grid matches resolved by worker" +
+        (build?.KeyedEquality == true ? ", keyed equality patches" : "");
 
     private string IndexStatus() => unavailable ?? (failed || build?.CalculationFailed == true ? "unavailable after error" :
         build?.Index != null ? "ready" : "warming up");

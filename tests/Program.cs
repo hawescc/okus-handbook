@@ -298,7 +298,7 @@ static class Program
                 arl.Patch(target, postfix: new HarmonyMethod(AccessTools.DeclaredMethod(type, "Postfix")));
             }
             var check = AccessTools.DeclaredMethod(detail, "IncompatibleDependency");
-            object?[] supplier = [null];
+            object?[] supplier = [null, null];
             if (check.Invoke(null, supplier) != null ||
                 !ReferenceEquals(supplier[0], assembly.GetType("AttributeRenderingLibrary.IPropertiesSupplier")))
                 throw new Exception("The installed ARL property hooks still disabled the detail indexes.");
