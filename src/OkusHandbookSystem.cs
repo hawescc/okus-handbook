@@ -147,6 +147,7 @@ public sealed class OkusHandbookSystem : ModSystem
         Progressive?.LeaveWorld();
         Detail?.Reset();
         Corpus?.Forget();
+        OkusMealPage.ResetExpansion();
     }
 
     internal bool Patch(Type targetType, string method, Type[] args, Type hooks, string? prefix = null, string? postfix = null, string? finalizer = null, int priority = Priority.Last, string? transpiler = null)

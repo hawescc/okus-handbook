@@ -211,8 +211,8 @@ static class Program
         try
         {
             var type = mod.GetType("OkusHandbook.OkusMealPage", true)!;
-            var page = Activator.CreateInstance(type, [system])!;
-            AccessTools.DeclaredMethod(type, "Install")!.Invoke(page, null);
+            var capFeature = Activator.CreateInstance(type, [system])!;
+            AccessTools.DeclaredMethod(type, "Install")!.Invoke(capFeature, null);
             Type[] args = [typeof(List<RichTextComponentBase>), typeof(ICoreClientAPI), typeof(CookingRecipeIngredient),
                 typeof(string), typeof(List<ItemStack>), typeof(ActionConsumable<string>)];
             var target = AccessTools.DeclaredMethod(typeof(GuiHandbookMealRecipePage), "addIngredientHeading", args);
@@ -220,12 +220,22 @@ static class Program
                 throw new Exception("meal ingredient display cap did not attach to addIngredientHeading");
 
             var cap = AccessTools.DeclaredMethod(type, "Cap")!;
+            var recipePage = (GuiHandbookMealRecipePage)RuntimeHelpers.GetUninitializedObject(typeof(GuiHandbookMealRecipePage));
+            recipePage.pageCode = "meal-test-page";
+            var ingredient = new CookingRecipeIngredient { Code = "meal-test", ValidStacks = [] };
             var stacks = Enumerable.Repeat<ItemStack?>(null, 30).Cast<ItemStack>().ToList();
-            object?[] capArgs = [stacks, null];
+            object?[] capArgs = [recipePage, ingredient, stacks, null];
             cap.Invoke(null, capArgs);
-            if (stacks.Count != 24 || capArgs[1] is not 30)
+            if (stacks.Count != 24 || capArgs[3] is null)
                 throw new Exception($"meal ingredient cap truncated {stacks.Count} of 30 entries");
-            Console.WriteLine("PASS meal ingredient display cap attaches and truncates display lists");
+            var state = capArgs[3]!;
+            string key = (string)state.GetType().GetProperty("Key")!.GetValue(state)!;
+            AccessTools.DeclaredMethod(type, "Expand")!.Invoke(null, [key, recipePage]);
+            var expandedStacks = Enumerable.Repeat<ItemStack?>(null, 30).Cast<ItemStack>().ToList();
+            cap.Invoke(null, [recipePage, ingredient, expandedStacks, null]);
+            if (expandedStacks.Count != 30)
+                throw new Exception("meal ingredient expansion did not raise the display cap");
+            Console.WriteLine("PASS meal ingredient display cap attaches, truncates, and expands display lists");
         }
         finally
         {
@@ -412,6 +422,9 @@ static class Program
                 var info = AccessTools.DeclaredMethod(behavior, "GetHandbookInfo", infoArgs);
                 if (!Harmony.GetPatchInfo(info).Prefixes.Any(patch => patch.PatchMethod.Name == "HandbookInfoPrefix"))
                     throw new Exception("The shared handbook detail method did not receive the staged loading hook.");
+                var mealCompose = AccessTools.DeclaredMethod(typeof(GuiHandbookMealRecipePage), nameof(GuiHandbookMealRecipePage.ComposePage));
+                if (mealCompose == null || !(Harmony.GetPatchInfo(mealCompose)?.Prefixes.Any(patch => patch.PatchMethod.Name == "MealPagePrefix") ?? false))
+                    throw new Exception("The meal recipe page did not receive the staged loading hook.");
 
                 var progressiveType = mod.GetType("OkusHandbook.OkusProgressive", true)!;
                 var progressive = Activator.CreateInstance(progressiveType, [new OkusHandbook.OkusHandbookSystem()])!;

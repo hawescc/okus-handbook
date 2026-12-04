@@ -589,6 +589,14 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             job.Registry?.Index();
             job.BuildMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             if (Volatile.Read(ref job.Active)) Volatile.Write(ref job.Index, index);
+            try
+            {
+                if (mod.Config.MealRecipeCache && MealCacheAllowed && CookingMatch != null &&
+                    !OkusHandbookSystem.HasForeignPatches(CookingMatch) &&
+                    Meals.Current is { } store && ReferenceEquals(store.Stacks, job.Stacks))
+                    store.Prepare(mod.Api.GetCookingRecipes());
+            }
+            catch (Exception ex) { mod.Debug($"meal prewarm skipped: {ex.Message}"); }
         }
         catch (Exception ex)
         {
@@ -913,7 +921,10 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             var registry = job.Registry?.Resolve(key, itemClass, defaultEquality);
             if (registry != null && mod.Config.MealRecipeCache && MealCacheAllowed && Meals.Current is { } store &&
                 CookingMatch != null && !OkusHandbookSystem.HasForeignPatches(CookingMatch))
-                store.Prepare(registry.Cooking.Select(mod.Api.GetCookingRecipes(), true));
+            {
+                var live = mod.Api.GetCookingRecipes();
+                store.Prepare(registry.Cooking.Select(live, true).Concat(registry.Cooking.Select(live, false)));
+            }
             return new Prepared(StackCandidates(job, index, Section.Overview, key), index, key,
                 StackCandidates(job, index, Section.Harvest, key),
                 job.AllProcessing ? stacks : StackCandidates(job, index, Section.Processing, key),

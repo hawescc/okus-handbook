@@ -9,7 +9,7 @@ Client-side handbook performance mod for Vintage Story **1.22.7**
 - Batches cancellation checks, configurable `BatchSize`
 - Caches static guide text across sessions
 - Prepares reverse indexes for item details, including drops, harvests, processing, storage, and grid recipe inputs and outputs
-- Shows a loading page for item details, prepares candidates on a worker, and runs client-thread sections across frames
+- Shows a loading page for item details and meal recipe pages, prepares candidates on a worker, and runs client-thread sections across frames
 - Resolves definite grid recipe matches and counts clay recipe voxels on a worker, custom matching and page composition run on the client thread
 - Looks up knapping, clay forming, smithing, cooking, and barrel recipe candidates on the worker for both recipe directions
 - Prepares cooking-recipe valid-stack tables for meal pages on a worker and, when no foreign meal generator owns the method, shares them with the game's handbook cache so food pages do not rescan every stack for every ingredient
@@ -60,8 +60,8 @@ Drop `dist/okushandbook_1.0.0.zip` into `Mods`
 - `CacheDetailData` reuses candidate lists across page opens and allows disk reuse with `PersistentCaching` in single player
 - `MealRecipeCache` prepares cooking-recipe valid-stack tables on a worker and publishes them under the game's own `valstacksbying-*` keys; skips preparation and publication when another mod owns `GenerateRandomMeal`, and removes tables it published if a foreign patch appears later
 - `CullHandbookRendering` skips the per-frame render/tooltip pass for rich-text item components outside the frame, keeping large meal pages responsive while scrolling
-- `MealIngredientDisplayLimit` caps how many ingredient variants are drawn per required/optional ingredient on meal recipe pages; `0` keeps every variant. Nutrition facts still use the full list
-- `AsyncDetailSections` builds `creation recipes` and `ingredient recipes` on a worker while the loading page is shown; Cairo text measurement is serialized with the client renderer, and worker text textures are filled on the client thread before compose. Set `false` to keep both sections synchronous
+- `MealIngredientDisplayLimit` caps how many ingredient variants are drawn per required/optional ingredient on meal recipe pages; hidden variants show a clickable `+N more variants` link that raises the cap. `0` keeps every variant. Nutrition facts still use the full list
+- `AsyncDetailSections` builds `creation recipes`, `ingredient recipes`, and meal recipe page text on a worker while the loading page is shown; Cairo text measurement is serialized with the client renderer, and worker text textures are filled on the client thread before compose. Set `false` to keep both item sections synchronous and meal recipe pages on the vanilla path
 - `DetailSectionLimit` caps each of those two worker-built section lists before the final GUI compose and appends a clickable `+N more entries (click to expand)` link; each click raises that page's cap by one chunk instead of rebuilding the full list; `0` keeps every entry
 - `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
 - `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active

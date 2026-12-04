@@ -22,6 +22,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static readonly FieldInfo OverviewComposer = AccessTools.Field(DialogType, "overviewGui");
     private static readonly MethodInfo OnCompose = AccessTools.DeclaredMethod(typeof(ModSystemSurvivalHandbook), "onComposePage");
     private static readonly FieldInfo History = AccessTools.Field(DialogType, "browseHistory");
+    private static readonly FieldInfo DetailViewGui = AccessTools.Field(DialogType, "detailViewGui");
+    private static readonly MethodInfo DetailScroll = AccessTools.DeclaredMethod(DialogType, "OnNewScrollbarvalueDetailPage", [typeof(float)]);
     private static readonly MethodInfo General = Section("addGeneralInfo");
     private static readonly MethodInfo Drops = Section("addDropsInfo");
     private static readonly MethodInfo Obtained = Section("addObtainedThroughInfo");
@@ -36,14 +38,31 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static readonly MethodInfo Eaten = Section("addEatenByInfo");
     private static readonly MethodInfo Storable = Section("addStorableInfo");
     private static readonly MethodInfo Stored = Section("addStoredInInfo");
+    private static readonly Type MealPage = typeof(GuiHandbookMealRecipePage);
+    private static readonly Type[] MealComposeArgs = [typeof(GuiComposer), typeof(ElementBounds),
+        typeof(ItemStack[]), typeof(ActionConsumable<string>)];
+    private static readonly MethodInfo MealText = AccessTools.DeclaredMethod(MealPage, "GetPageText",
+        [typeof(ICoreClientAPI), typeof(ItemStack[]), typeof(ActionConsumable<string>)]);
+    private static readonly MethodInfo MealIngredients = AccessTools.DeclaredMethod(MealPage, "getIngredientStacks",
+        [typeof(ICoreClientAPI), typeof(CookingRecipeIngredient), typeof(ItemStack[])]);
+    private static readonly MethodInfo MealNutrition = AccessTools.DeclaredMethod(MealPage, "getNutritionFacts",
+        [typeof(ICoreClientAPI), typeof(ItemStack[]), typeof(int)]);
+    private static readonly MethodInfo MealHeading = AccessTools.DeclaredMethod(MealPage, "addIngredientHeading",
+        [typeof(List<RichTextComponentBase>), typeof(ICoreClientAPI), typeof(CookingRecipeIngredient),
+            typeof(string), typeof(List<ItemStack>), typeof(ActionConsumable<string>)]);
 
     private GuiDialogHandbook? composing;
     private GuiDialogHandbook? deferredOverview;
     private Pending? pending;
+    private PendingMeal? mealPending;
     private bool itemHotkey;
     private bool synchronousFallback;
     private bool enabled;
-    private long started, completed, bypassed;
+    private bool scrollArmed, scrollReady;
+    private GuiHandbookPage? scrollPage;
+    private GuiDialogHandbook? scrollDialog;
+    private float scrollValue;
+    private long started, completed, bypassed, recipesStarted, recipesCompleted;
     private readonly Dictionary<string, double> peakSteps = [];
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> expanded = new(StringComparer.Ordinal);
 
@@ -72,6 +91,34 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public Task<Bulk>? Bulk;
     }
 
+    private sealed class PendingMeal(GuiHandbookMealRecipePage page, GuiDialogHandbook dialog,
+        ICoreClientAPI api, ItemStack[] stacks, ActionConsumable<string> open)
+    {
+        public readonly GuiHandbookMealRecipePage Page = page;
+        public readonly GuiDialogHandbook Dialog = dialog;
+        public readonly ICoreClientAPI Api = api;
+        public readonly ItemStack[] Stacks = stacks;
+        public readonly ActionConsumable<string> Open = open;
+        public Task<RichTextComponentBase[]>? Work;
+        public RichTextComponentBase[]? Result;
+
+        public void Start()
+        {
+            if (MealText == null) return;
+            Work = Task.Run(() =>
+            {
+                try { return (RichTextComponentBase[])MealText.Invoke(Page, [Api, Stacks, Open])!; }
+                catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
+            });
+        }
+
+        public void Discard()
+        {
+            if (Result is { } result) Dispose(result);
+            Result = null;
+        }
+    }
+
     private sealed record Bulk(List<RichTextComponentBase> Ingredient, List<RichTextComponentBase> Created, bool HaveText);
     private static MethodInfo Section(string name) => AccessTools.DeclaredMethod(BehaviorType, name);
     private static OkusDetailLoading? Owner => OkusHandbookSystem.Current?.DetailLoading;
@@ -86,7 +133,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             Processes, Processor, Ingredient, Created, Extra, Eaten, Storable, Stored];
         if (History == null || sections.Any(method => method == null)) return;
         var hooks = typeof(OkusDetailLoading);
-        enabled = mod.Patch(DialogType, "initDetailGui", [], hooks, nameof(EnterComposition), finalizer: nameof(ExitComposition))
+        enabled = mod.Patch(DialogType, "initDetailGui", [], hooks, nameof(EnterComposition), postfix: nameof(Composed),
+                finalizer: nameof(ExitComposition))
             && mod.Patch(DialogType, nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)], hooks, postfix: nameof(Rendered))
             && mod.Patch(DialogType, nameof(GuiDialogHandbook.OnGuiClosed), [], hooks, nameof(DialogChanged))
             && mod.Patch(DialogType, nameof(GuiDialogHandbook.Dispose), [], hooks, nameof(DialogChanged))
@@ -99,6 +147,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             mod.Patch(DialogType, nameof(GuiDialogHandbook.OnGuiOpened), [], hooks, transpiler: nameof(DeferOverview));
         if (enabled && mod.Config.AsyncDetailSections)
         {
+            mod.Patch(MealPage, nameof(GuiHandbookMealRecipePage.ComposePage), MealComposeArgs, hooks,
+                prefix: nameof(MealPagePrefix));
             mod.Patch(typeof(CairoFont), nameof(CairoFont.GetTextExtents), [typeof(string)],
                 typeof(OkusCairoGate), nameof(OkusCairoGate.Begin), finalizer: nameof(OkusCairoGate.End));
             mod.Patch(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string)],
@@ -176,11 +226,60 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         if (owner.pending is { } request && request.Dialog == __instance && request.Result == null &&
             ActivePage(__instance) != request.Page)
             owner.Cancel();
+        if (owner.mealPending is { Result: null } meal && meal.Dialog == __instance &&
+            ActivePage(__instance) != meal.Page)
+            owner.CancelMeal();
+        if (owner.scrollArmed && (owner.scrollDialog != __instance ||
+            !ReferenceEquals(ActivePage(__instance), owner.scrollPage)))
+            owner.ClearScroll();
     }
 
     private static void ExitComposition(GuiDialogHandbook? __state)
     {
         if (Owner is { OnMainThread: true } owner) owner.composing = __state;
+    }
+
+    private static void Composed(GuiDialogHandbook __instance)
+    {
+        if (Owner is not { scrollReady: true } owner) return;
+        try
+        {
+            if (owner.scrollPage == null || !ReferenceEquals(ActivePage(__instance), owner.scrollPage) ||
+                DetailViewGui.GetValue(__instance) is not GuiComposer gui ||
+                Vintagestory.API.Client.GuiComposerHelpers.GetScrollbar(gui, "scrollbar") is not { } scrollbar ||
+                DetailScroll == null || History.GetValue(__instance) is not Stack<BrowseHistoryElement> { Count: > 0 })
+                return;
+            scrollbar.CurrentYPosition = owner.scrollValue;
+            DetailScroll.Invoke(__instance, [owner.scrollValue]);
+        }
+        catch (Exception ex) { OkusHandbookSystem.Current?.Debug("scroll restore skipped: " + ex.Message); }
+        finally { owner.ClearScroll(); }
+    }
+
+    internal void BeginLoadingScroll(GuiDialogHandbook dialog, GuiHandbookPage page)
+    {
+        if (History.GetValue(dialog) is not Stack<BrowseHistoryElement> history || !history.TryPeek(out var entry) ||
+            !ReferenceEquals(entry.Page, page)) return;
+        scrollPage = page;
+        scrollDialog = dialog;
+        scrollValue = entry.PosY;
+        scrollArmed = true;
+        scrollReady = false;
+        entry.PosY = 0;
+    }
+
+    internal void MarkScrollReady(GuiHandbookPage page)
+    {
+        if (scrollArmed && ReferenceEquals(scrollPage, page)) scrollReady = true;
+    }
+
+    private void ClearScroll()
+    {
+        scrollArmed = false;
+        scrollReady = false;
+        scrollPage = null;
+        scrollDialog = null;
+        scrollValue = 0;
     }
 
     private static GuiHandbookPage? ActivePage(GuiDialogHandbook dialog) =>
@@ -208,6 +307,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             if (request.Result != null)
             {
                 owner.completed++;
+                owner.MarkScrollReady(page);
                 request.Components.Clear();
                 owner.Cancel();
             }
@@ -215,9 +315,54 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
 
         owner.Cancel();
+        owner.CancelMeal();
         owner.pending = new Pending(dialog, page, inSlot, __instance, capi, allStacks, openDetailPageFor);
         owner.started++;
         __result = Loading(capi);
+        return false;
+    }
+
+    private static bool MealPagePrefix(GuiHandbookMealRecipePage __instance, GuiComposer detailViewGui,
+        ElementBounds textBounds, ItemStack[] allstacks, ActionConsumable<string> openDetailPageFor)
+    {
+        var owner = Owner;
+        if (owner is not { enabled: true, synchronousFallback: false, composing: GuiDialogSurvivalHandbook dialog }
+            || !ReferenceEquals(ActivePage(dialog), __instance) || __instance.GetType() != MealPage
+            || allstacks == null || MealText == null || !Safe(MealText, MealIngredients, MealNutrition, MealHeading))
+            return true;
+
+        if (owner.mealPending is { } pending && ReferenceEquals(pending.Page, __instance) &&
+            ReferenceEquals(pending.Stacks, allstacks))
+        {
+            if (pending.Result is { } result)
+            {
+                try
+                {
+                    OkusTextureDeferral.Flush();
+                    Vintagestory.API.Client.GuiComposerHelpers.AddRichtext(detailViewGui, result, textBounds, "richtext");
+                    owner.MarkScrollReady(__instance);
+                    owner.mealPending = null;
+                    owner.recipesCompleted++;
+                    return false;
+                }
+                catch (Exception ex)
+                {
+                    owner.CancelMeal();
+                    owner.ClearScroll();
+                    OkusHandbookSystem.Current?.Warn("staged meal recipe compose failed; using vanilla", ex);
+                    return true;
+                }
+            }
+            Vintagestory.API.Client.GuiComposerHelpers.AddRichtext(detailViewGui, Loading(detailViewGui.Api), textBounds, "richtext");
+            return false;
+        }
+
+        owner.Cancel();
+        owner.CancelMeal();
+        owner.mealPending = new PendingMeal(__instance, dialog, detailViewGui.Api, allstacks, openDetailPageFor);
+        owner.mealPending.Start();
+        owner.recipesStarted++;
+        Vintagestory.API.Client.GuiComposerHelpers.AddRichtext(detailViewGui, Loading(detailViewGui.Api), textBounds, "richtext");
         return false;
     }
 
@@ -232,6 +377,11 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static RichTextComponentBase[] Loading(ICoreClientAPI api) =>
         [new RichTextComponent(api, Lang.Get("Loading..."), CairoFont.WhiteSmallText())];
 
+    private static void Dispose(IEnumerable<RichTextComponentBase> components)
+    {
+        foreach (var component in components) component.Dispose();
+    }
+
     private static void Rendered(GuiDialogHandbook __instance)
     {
         if (Owner is not { } owner) return;
@@ -244,6 +394,54 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             __instance.FilterItems();
         }
         if (owner.pending is { } request && request.Dialog == __instance) owner.Advance(request);
+        if (owner.mealPending is { } meal && meal.Dialog == __instance) owner.AdvanceMeal(meal);
+    }
+
+    private void AdvanceMeal(PendingMeal meal)
+    {
+        if (!ReferenceEquals(mealPending, meal)) return;
+        if (!meal.Dialog.IsOpened() || ActivePage(meal.Dialog) != meal.Page)
+        {
+            CancelMeal();
+            return;
+        }
+        if (meal.Result != null || meal.Work == null || !meal.Work.IsCompleted) return;
+        try
+        {
+            meal.Result = meal.Work.GetAwaiter().GetResult() ??
+                throw new InvalidOperationException("meal recipe page produced no components");
+        }
+        catch (Exception ex)
+        {
+            MealFallback(meal, "staged meal recipe failed", ex);
+            return;
+        }
+        try
+        {
+            OkusTextureDeferral.Flush();
+            meal.Dialog.ReloadPage();
+        }
+        catch (Exception ex)
+        {
+            MealFallback(meal, "staged meal recipe compose failed", ex);
+        }
+    }
+
+    private void MealFallback(PendingMeal meal, string stage, Exception error)
+    {
+        CancelMeal();
+        mod.Api.Logger.Error($"[Okus Handbook] {stage}; using vanilla: " + error);
+        synchronousFallback = true;
+        try { meal.Dialog.ReloadPage(); }
+        catch (Exception reload) { mod.Api.Logger.Error("[Okus Handbook] meal recipe fallback failed: " + reload); }
+        finally { synchronousFallback = false; }
+    }
+
+    private void CancelMeal()
+    {
+        var meal = mealPending;
+        mealPending = null;
+        meal?.Discard();
     }
 
     private static void DialogChanged(GuiDialogHandbook __instance)
@@ -251,6 +449,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         if (Owner is not { } owner) return;
         if (owner.deferredOverview == __instance) owner.deferredOverview = null;
         if (owner.pending?.Dialog == __instance) owner.Cancel();
+        if (owner.mealPending?.Dialog == __instance) owner.CancelMeal();
+        if (owner.scrollDialog == __instance) owner.ClearScroll();
     }
 
     private void Advance(Pending request)
@@ -344,6 +544,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         if (Owner is not { } owner || job.Page.PageCode is not { } code) return;
         owner.expanded.AddOrUpdate(code, 1, (_, value) => value + 1);
+        owner.BeginLoadingScroll(job.Dialog, job.Page);
+        owner.Cancel();
         job.Dialog.ReloadPage();
     }
 
@@ -444,7 +646,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
     public void ResetStats()
     {
-        started = completed = bypassed = 0;
+        started = completed = bypassed = recipesStarted = recipesCompleted = 0;
         peakSteps.Clear();
     }
 
@@ -453,10 +655,13 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         deferredOverview = null;
         expanded.Clear();
         Cancel();
+        CancelMeal();
+        ClearScroll();
     }
 
     public string Stats() =>
-        $"Staged details {(enabled ? "enabled" : "unavailable")}, {started} started, {completed} completed, {bypassed} fell back\n" +
+        $"Staged details {(enabled ? "enabled" : "unavailable")}, {started} started, {completed} completed, {bypassed} fell back; " +
+        $"recipe pages {recipesStarted} started, {recipesCompleted} completed\n" +
         (peakSteps.Count == 0 ? "No staged detail timings" :
             "Peak detail steps (ms): " + string.Join(", ", peakSteps.OrderByDescending(step => step.Value)
                 .Select(step => $"{step.Key} {step.Value:F2}")));
