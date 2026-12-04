@@ -275,6 +275,7 @@ public sealed class OkusHandbookSystem : ModSystem
     {
         "hor.performanceoptimizer" => "HoR Performance Optimizer",
         "attributerenderinglibrary" => "Attribute Rendering Library",
+        "com.jakecool19.efrecipes.cookingoverhaul" => "A Culinary Artillery",
         "astroshandbookloadingfix" => "Astro's Handbook Loading Fix",
         "com.zaldaryon.optitime" => "OptiTime",
         _ => owner

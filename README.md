@@ -93,6 +93,7 @@ All compatibility checks are optional and runtime-only. `modinfo.json` depends o
 - OverhaulLib and Toolsmith key-preserving `Equals` prefixes keep the detail index enabled, while definite worker grid matches are disabled so final equality checks stay live
 - Toolsmith's modular-part wet-transition postfix stays live, so affected modular-part sources remain in the live processing scan instead of being treated as static
 - Astro's Handbook Loading Fix empty-search patch is recognized, so its vanilla empty-search optimization and Okus async filtering can coexist
+- A Culinary Artillery keeps control of meal generation, so Okus disables its meal recipe cache while ACA is present
 - Built for 1.22.7; 1.23 is untested
 - Indexes refresh on handbook reload, world changes, and recipe collection changes. Use `/debug reloadhandbook` after a mod edits existing registry entries in place
 
