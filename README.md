@@ -1,27 +1,41 @@
 # Okus Handbook
 
-Client-side handbook performance mod for Vintage Story **1.22.7**
+Client-side handbook performance mod for Vintage Story **1.22.7**.
 
 ## What it does
 
-- Search matching and sorting off the client thread
-- Reuses the page snapshot between searches, newest search wins
-- Batches cancellation checks, configurable `BatchSize`
+Okus moves expensive handbook work off the client thread while keeping vanilla matching and final rendering in place.
+
+### Search
+
+- Matches and sorts handbook search results on a worker
+- Reuses the page snapshot between searches; the newest search wins
+- Batches cancellation checks, configurable with `BatchSize`
 - Caches static guide text across sessions
-- Prepares reverse indexes for item details, including drops, harvests, processing, storage, and grid recipe inputs and outputs
-- Shows a loading page for item details and meal recipe pages, prepares candidates on a worker, and runs client-thread sections across frames
-- Resolves definite grid recipe matches and counts clay recipe voxels on a worker, custom matching and page composition run on the client thread
-- Looks up knapping, clay forming, smithing, cooking, and barrel recipe candidates on the worker for both recipe directions
-- Prepares cooking-recipe valid-stack tables for meal pages on a worker and, when no foreign meal generator owns the method, shares them with the game's handbook cache so food pages do not rescan every stack for every ingredient
-- Skips per-frame rendering of handbook item/tooltip components that are scrolled outside the frame
-- Caps the ingredient icon list on meal recipe pages and reports how many variants were hidden
-- Builds the creation and ingredient-for sections on a worker, with shared Cairo text measurement and worker text textures handed back to the client thread
-- Caps oversized recipe lists and makes the cap expandable in clickable chunks
+
+### Detail pages
+
+- Builds reverse indexes for drops, harvests, processing, storage, and grid recipe inputs and outputs
+- Resolves definite grid recipe matches and counts clay recipe voxels on a worker; custom matching and page composition stay on the client thread
+- Shows a loading page while candidates are prepared, then builds page sections across frames
+- Builds creation recipes and ingredient-for sections on a worker
+- Serializes Cairo text measurement with the client renderer and returns worker text textures to the client thread
 - Defers overview setup on hover-H until the overview is shown
 
-## Config
+### Recipes and meals
 
-`<game data>/ModConfig/okushandbook.json`:
+- Looks up knapping, clay forming, smithing, cooking, and barrel recipe candidates on a worker for both recipe directions
+- Prepares cooking-recipe valid-stack tables for meal pages on a worker and shares them with the game's handbook cache when no foreign meal generator owns the method, so food pages do not rescan every stack
+- Caps oversized recipe lists and makes the cap expandable in clickable chunks
+- Caps the ingredient icon list on meal recipe pages, reports the hidden variant count, and makes the hidden variants expandable
+
+### Rendering
+
+- Skips per-frame rendering of handbook item and tooltip components scrolled outside the frame
+
+## Configuration
+
+Path: `<game data>/ModConfig/okushandbook.json`
 
 ```json
 {
@@ -46,63 +60,68 @@ Client-side handbook performance mod for Vintage Story **1.22.7**
 }
 ```
 
-- `AsyncFiltering`: search work off the client thread
-- `BatchFiltering` / `BatchSize`: how often newer searches cancel older work
-- `PersistentCaching` controls disk caches for guide text and single-player detail indexes
-- `ReverseIndexing`: detail-page indexes, enables `DetailOptimizer`
-- `AsyncDetailGeneration` builds detail indexes and prepares page candidates on a worker, enables staged detail loading
-- `BatchDetailGeneration` spreads client-thread capture over ticks
-- `DetailBatchSize` caps the number of sources read per tick when batching is enabled, capture yields after roughly 2 ms
-- `CacheDetailData` reuses candidate lists across page opens and allows disk reuse with `PersistentCaching` in single player
-- `MealRecipeCache` prepares cooking-recipe valid-stack tables on a worker and publishes them under the game's own `valstacksbying-*` keys; skips preparation and publication when another mod owns `GenerateRandomMeal`, and removes tables it published if a foreign patch appears later
-- `CullHandbookRendering` skips the per-frame render/tooltip pass for rich-text item components outside the frame, keeping large meal pages responsive while scrolling
-- `MealIngredientDisplayLimit` caps how many ingredient variants are drawn per required/optional ingredient on meal recipe pages; hidden variants show a clickable `+N more variants` link that raises the cap. `0` keeps every variant. Nutrition facts still use the full list
-- `AsyncDetailSections` builds `creation recipes`, `ingredient recipes`, and meal recipe page text on a worker while the loading page is shown; Cairo text measurement is serialized with the client renderer, and worker text textures are filled on the client thread before compose. Set `false` to keep both item sections synchronous and meal recipe pages on the vanilla path
-- `DetailSectionLimit` caps each of those two worker-built section lists before the final GUI compose and appends a clickable `+N more entries (click to expand)` link; each click raises that page's cap by one chunk instead of rebuilding the full list; `0` keeps every entry
-- `ExperimentalProgressiveCompose`: experimental option, default off, composes large detail rich-text in client-thread batches across rendered frames, falls back to synchronous composition on error
-- `ProgressiveComposeBatchSize`: components drawn per frame while progressive compose is active
-- `DebugLogging`: extra patch/cache details in the client log
-- `DetailOptimizer`: `okus` or `optitime` detail handling
+| Option | Default | Effect |
+| --- | --- | --- |
+| `AsyncFiltering` | `true` | Runs search matching and sorting on a worker. `false` uses the vanilla synchronous path. |
+| `BatchFiltering` | `true` | Enables cancellation checks during search batches. |
+| `BatchSize` | `512` | Pages processed per cancellation check when batching is enabled. Clamped to 1–8192. |
+| `PersistentCaching` | `true` | Enables disk caches for static guide text and the single-player detail index. |
+| `ReverseIndexing` | `true` | Builds reverse indexes for item details and recipe lookups. Enables the Okus detail optimizer. |
+| `AsyncDetailGeneration` | `true` | Builds the detail index and prepares page candidates on a worker. Enables staged detail loading. |
+| `BatchDetailGeneration` | `true` | Spreads client-thread detail capture over ticks. |
+| `DetailBatchSize` | `512` | Maximum sources captured per tick when batching is enabled; capture yields after roughly 2 ms. Clamped to 1–8192. |
+| `CacheDetailData` | `true` | Reuses detail candidate lists in memory. With `PersistentCaching` in single player, the detail index is also persisted to disk. |
+| `MealRecipeCache` | `true` | Builds cooking-recipe valid-stack tables on a worker and publishes them under the game's `valstacksbying-*` keys. Skips preparation when another mod owns `GenerateRandomMeal` and removes tables it published if a foreign patch appears later. |
+| `CullHandbookRendering` | `true` | Skips the per-frame render and tooltip pass for rich-text item components outside the frame. |
+| `MealIngredientDisplayLimit` | `24` | Caps ingredient variants drawn per required or optional meal ingredient; hidden variants show a clickable `+N more variants` link. `0` keeps all. Clamped to 0–4096. Nutrition facts still use the full list. |
+| `AsyncDetailSections` | `true` | Builds creation recipes, ingredient recipes, and meal recipe page text on a worker while the loading page is shown. Cairo measurement is serialized with the client renderer; text textures are filled on the client thread before compose. `false` keeps both item sections synchronous and meal recipe pages on the vanilla path. |
+| `DetailSectionLimit` | `200` | Caps each worker-built recipe section before final GUI compose and appends a clickable `+N more entries` link. Each click adds one base-sized chunk. `0` keeps every entry. Clamped to 0–4096. |
+| `ExperimentalProgressiveCompose` | `false` | Composes large detail rich text in client-thread batches across rendered frames and falls back to synchronous composition on error. |
+| `ProgressiveComposeBatchSize` | `64` | Maximum components drawn per frame while progressive compose is active, also limited by a 2.5 ms frame budget. Clamped to 1–4096. |
+| `DetailOptimizer` | `"okus"` | `"okus"` handles detail pages and removes OptiTime's handbook prefix. `"optitime"` lets OptiTime handle detail pages and requires its `HandbookOptimizations` option. |
+| `DebugLogging` | `false` | Adds patch and cache details to the client log. |
 
 ## Compatibility
 
-All compatibility checks are optional and runtime-only. `modinfo.json` depends only on the game; Okus has no hard dependency on any compatibility mod.
+All compatibility checks are optional and runtime-only. `modinfo.json` depends only on the game, so Okus has no hard dependency on any compatibility mod.
 
 - Harmony patches limit selected vanilla scans to candidate data and keep vanilla matching and page composition
-- Defers to other Harmony owners on shared handbook methods
+- Okus defers to other Harmony owners on shared handbook methods
 - Unknown or changed foreign patches disable the affected index optimization and fall back to vanilla behavior
-- Stages grouped weapon pages from OverhaulLib Legacy Compat and preserves its grouped recipe matching when detected
-- Attribute Rendering Library 3.2.0 supported through its public handbook and property interfaces, including its `Block.GetDropsForHandbook` postfix and `ItemStack.ItemAttributes` redirection, with variant filtering and live property suppliers preserved
+- Grouped weapon pages from OverhaulLib Legacy Compat are staged and its grouped recipe matching is preserved
+- Attribute Rendering Library 3.2.0 is supported through its public handbook and property interfaces, including its `Block.GetDropsForHandbook` postfix and `ItemStack.ItemAttributes` redirection, with variant filtering and live property suppliers preserved
 - OverhaulLib and Toolsmith key-preserving `Equals` prefixes keep the detail index enabled, while definite worker grid matches are disabled so final equality checks stay live
-- Toolsmith's modular-part wet-transition postfix is kept live: affected modular-part sources stay in the live processing scan instead of being treated as static
+- Toolsmith's modular-part wet-transition postfix stays live, so affected modular-part sources remain in the live processing scan instead of being treated as static
 - Astro's Handbook Loading Fix empty-search patch is recognized, so its vanilla empty-search optimization and Okus async filtering can coexist
-- Built for 1.22.7, 1.23 untested
-- Indexes refresh on handbook reload, world changes, and recipe collection changes, use `/debug reloadhandbook` after a mod edits existing registry entries in place
+- Built for 1.22.7; 1.23 is untested
+- Indexes refresh on handbook reload, world changes, and recipe collection changes. Use `/debug reloadhandbook` after a mod edits existing registry entries in place
 
 ### Detail optimizer
 
-- `"okus"` default: removes OptiTime's handbook prefix, Okus handles detail pages
-- `"optitime"`: OptiTime handles detail pages, enable its `HandbookOptimizations`
-- `ReverseIndexing` controls the candidate indexes, staged detail loading waits for a cold index to finish, unavailable indexes use vanilla data
+- `"okus"` default: removes OptiTime's handbook prefix and handles detail pages with Okus
+- `"optitime"`: OptiTime handles detail pages; enable its `HandbookOptimizations`
+- `ReverseIndexing` controls the candidate indexes. Staged detail loading waits for a cold index to finish; unavailable indexes use vanilla data
 
 ## Benchmark
 
-- Open the handbook then run `.okus benchmark`: vanilla vs Okus matcher on up to 4,000 live pages, prints % matcher CPU saved, excludes GUI work
-- `.okus reset-stats`, run searches, `.okus`: snapshot/worker/apply totals and coalesced requests
-- A/B: set `"AsyncFiltering": false` and repeat the same searches
+### Matcher
+
+- Open the handbook and run `.okus benchmark` to compare the vanilla and Okus matchers on up to 4,000 live pages and print the matcher CPU saved; GUI work is excluded
+- Run `.okus reset-stats`, perform searches, then run `.okus` for snapshot, worker, and apply totals plus coalesced requests
+- For A/B testing, set `"AsyncFiltering": false` and repeat the same searches
 
 ### Item detail timing
 
 1. In a loaded world, run `.okus detail` to check index readiness, then run `.okus reset-stats`
-2. Hover an inventory item and press **H**, close the handbook and repeat with the same items, including recipe-heavy ones
-3. Run `.okus detail` for method timings, staged page counts, worker-resolved grid matches, meal-table counts, and peak time for each section, the report also appears in the client log
-4. For a vanilla detail baseline, restart with `"AsyncDetailGeneration": false`, `"ReverseIndexing": false`, and OptiTime handbook optimizations disabled, repeat in the same world with the same items
+2. Hover an inventory item and press **H**; close the handbook and repeat with the same items, including recipe-heavy ones
+3. Run `.okus detail` for method timings, staged page counts, worker-resolved grid matches, meal-table counts, and peak time per section. The report also appears in the client log
+4. For a vanilla detail baseline, restart with `"AsyncDetailGeneration": false`, `"ReverseIndexing": false`, and OptiTime handbook optimizations disabled; repeat in the same world with the same items
 5. The index can report `keyed equality patches` when OverhaulLib or Toolsmith key-preserving equality hooks are active
 
-With `AsyncDetailSections`, `creation recipes` and `ingredient recipes` are built together on a worker and appended when ready; `DetailSectionLimit` caps each returned list. The cap link expands the page by one chunk per click instead of rebuilding the full list.
+With `AsyncDetailSections`, creation recipes and ingredient recipes are built together on a worker and appended when ready; `DetailSectionLimit` caps each returned list. The cap link expands the page by one chunk per click.
 
 Final GUI composition and texture upload still run on the client thread. `ExperimentalProgressiveCompose` splits rich-text drawing across frames, but not composer layout, surface allocation, or `genTexture`. Use the `.okus detail` composer and richtext peaks to separate those costs.
 
 If a section still blocks, first confirm `Detail index: ready` and check for the `incremental detail loading failed; using vanilla` log line. A fallback makes the sections synchronous again.
 
-> **1.23 note:** Some of these optimizations may be replaced by game changes in the next release patch. Re-check the detail staging, recipe indexes, and meal tables against 1.23 before carrying them forward.
+> **1.23 note:** Some of these optimizations may be replaced by game changes in the next release patch. Re-check detail staging, recipe indexes, and meal tables against 1.23 before carrying them forward.
