@@ -26,6 +26,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
     private long applied, coalesced, snapshotTicks, workerTicks, applyTicks;
     private ArlCompat? arl;
     private bool arlInitialized, arlActive, arlLogged;
+    private string? vanillaReason;
 
     private sealed class State
     {
@@ -103,16 +104,16 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
 
     private bool UseVanilla()
     {
-        if (Target == null || RegexFactory == null || MatchCount == null
-            || OkusHandbookSystem.HasForeignPatches(RegexFactory)
-            || (OkusHandbookSystem.HasForeignPatches(MatchCount) && !OnlyAstroEmptySearchPatch()))
-        {
-            arlActive = false;
-            return true;
-        }
+        if (Target == null || RegexFactory == null || MatchCount == null)
+            return Off("game methods missing");
+        if (OkusHandbookSystem.HasForeignPatches(RegexFactory))
+            return Off($"{OkusHandbookSystem.ForeignOwners(RegexFactory)} patches RegexFromSearchText");
+        if (OkusHandbookSystem.HasForeignPatches(MatchCount) && !OnlyAstroEmptySearchPatch())
+            return Off($"{OkusHandbookSystem.ForeignOwners(MatchCount)} patches CountMatches");
         if (!OkusHandbookSystem.HasForeignPatches(Target))
         {
             arlActive = false;
+            vanillaReason = null;
             return false;
         }
         arlActive = Arl != null && OnlyArlFilterPatches();
@@ -121,7 +122,21 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
             arlLogged = true;
             mod.Debug("Attribute Rendering Library 3.2.0 filter integration active");
         }
+        vanillaReason = arlActive ? null : $"{OkusHandbookSystem.ForeignOwners(Target)} patches GuiDialogHandbook.FilterItems";
         return !arlActive;
+    }
+
+    private bool Off(string reason)
+    {
+        arlActive = false;
+        vanillaReason = reason;
+        return true;
+    }
+
+    public string Status()
+    {
+        if (UseVanilla()) return "off - " + (vanillaReason ?? "vanilla fallback");
+        return arlActive ? "on (ARL filter integration)" : "on";
     }
 
     private static bool OnlyAstroEmptySearchPatch()

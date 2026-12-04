@@ -30,7 +30,8 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
     private readonly Dictionary<ItemStack, Drops> drops = new(ReferenceEqualityComparer.Instance);
     private IWorldAccessor? world;
     private IPlayer? player;
-    private bool dropsFailed;
+    private bool enabled, dropsFailed;
+    private string? disabledReason, partialReason;
     private long harvestQueries, harvestPruned, dropHits, dropMisses;
 
     public void Install()
@@ -38,7 +39,11 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
         if (string.Equals(system.Config.DetailOptimizer, "optitime", StringComparison.OrdinalIgnoreCase))
         {
             if (!OptiTimeHandbookEnabled(system.Api))
+            {
+                disabledReason = "OptiTime handbook optimizations disabled";
                 system.Debug("OptiTime detail optimizer selected, but its HandbookOptimizations setting is disabled");
+            }
+            else disabledReason = "OptiTime handles detail pages";
             return;
         }
         var behavior = typeof(CollectibleBehaviorHandbookTextAndExtraInfo);
@@ -49,9 +54,44 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
                 new Harmony(OkusHandbookSystem.Id).Unpatch(InfoMethod, HarmonyPatchType.Prefix, "com.zaldaryon.optitime");
         }
         catch (Exception ex) { system.Debug("no OptiTime handbook prefix to remove: " + ex.Message); }
-        system.Patch(behavior, "addObtainedThroughInfo", HarvestArgs, hooks, nameof(HarvestPrefix));
-        if (system.Patch(behavior, nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo), InfoArgs, hooks, nameof(ScanPrefix), finalizer: nameof(ScanFinalizer)))
-            system.Patch(typeof(Block), nameof(Block.GetDropsForHandbook), DropsArgs, hooks, nameof(DropsPrefix), nameof(DropsPostfix));
+        bool harvest = system.Patch(behavior, "addObtainedThroughInfo", HarvestArgs, hooks, nameof(HarvestPrefix));
+        bool info = system.Patch(behavior, nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo), InfoArgs, hooks, nameof(ScanPrefix), finalizer: nameof(ScanFinalizer));
+        bool blockDrops = info && system.Patch(typeof(Block), nameof(Block.GetDropsForHandbook), DropsArgs, hooks, nameof(DropsPrefix), nameof(DropsPostfix));
+        enabled = harvest && info;
+        if (!enabled) disabledReason = "patch install failed";
+        else if (!blockDrops) partialReason = "block drop patch unavailable";
+    }
+
+    internal bool IsEnabled => enabled;
+    internal string? DisabledReason => disabledReason;
+    internal bool DropCacheFailed => dropsFailed;
+    internal string? PartialReason => partialReason;
+
+    internal readonly record struct Gate(MethodInfo? Method, string? Reason)
+    {
+        public bool Blocked => Method != null || Reason != null;
+    }
+
+    internal static Gate HarvestGate()
+    {
+        if (HarvestMethod == null || InfoMethod == null || ItemEquals == null || CollectibleEquals == null || BehaviorLookup == null)
+            return new(null, "game methods missing");
+        if (OkusHandbookSystem.HasForeignPatches(HarvestMethod)) return new(HarvestMethod, "addObtainedThroughInfo");
+        if (OkusHandbookSystem.HasForeignPatches(InfoMethod)) return new(InfoMethod, "GetHandbookInfo");
+        if (OkusHandbookSystem.HasForeignPatches(ItemEquals)) return new(ItemEquals, "ItemStack.Equals");
+        if (OkusHandbookSystem.HasForeignPatches(CollectibleEquals)) return new(CollectibleEquals, "CollectibleObject.Equals");
+        if (OkusHandbookSystem.HasForeignPatches(BehaviorLookup)) return new(BehaviorLookup, "GetBehavior");
+        return new(null, null);
+    }
+
+    internal static Gate DropGate()
+    {
+        if (DropMethod == null || InfoMethod == null || HasBehavior == null)
+            return new(null, "game methods missing");
+        if (OkusHandbookSystem.HasForeignPatches(InfoMethod)) return new(InfoMethod, "GetHandbookInfo");
+        if (OkusHandbookSystem.HasForeignPatches(DropMethod)) return new(DropMethod, "GetDropsForHandbook");
+        if (OkusHandbookSystem.HasForeignPatches(HasBehavior)) return new(HasBehavior, "Block.HasBehavior");
+        return new(null, null);
     }
 
 
@@ -72,10 +112,7 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
         if (owner == null || !owner.system.OnMainThread) return;
         try
         {
-            if (HarvestMethod == null || InfoMethod == null || ItemEquals == null || CollectibleEquals == null || BehaviorLookup == null
-                || OkusHandbookSystem.HasForeignPatches(HarvestMethod) || OkusHandbookSystem.HasForeignPatches(InfoMethod)
-                || OkusHandbookSystem.HasForeignPatches(ItemEquals) || OkusHandbookSystem.HasForeignPatches(CollectibleEquals)
-                || OkusHandbookSystem.HasForeignPatches(BehaviorLookup) || !IsHandbookSnapshot(capi, allStacks)) return;
+            if (HarvestGate().Blocked || !IsHandbookSnapshot(capi, allStacks)) return;
             ItemStack[] selected = owner.system.Detail?.Harvest(allStacks, stack) ?? allStacks;
             owner.harvestQueries++;
             owner.harvestPruned += allStacks.Length - selected.Length;
@@ -112,9 +149,7 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
         if (owner == null || !owner.system.OnMainThread || owner.dropsFailed) return;
         try
         {
-            if (DropMethod == null || InfoMethod == null || HasBehavior == null
-                || OkusHandbookSystem.HasForeignPatches(InfoMethod) || OkusHandbookSystem.HasForeignPatches(DropMethod)
-                || OkusHandbookSystem.HasForeignPatches(HasBehavior) || !IsHandbookSnapshot(capi, allStacks)) return;
+            if (DropGate().Blocked || !IsHandbookSnapshot(capi, allStacks)) return;
             owner.SetContext(capi);
             scanDepth++;
             __state = true;

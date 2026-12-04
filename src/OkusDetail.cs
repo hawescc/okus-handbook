@@ -48,8 +48,11 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private static readonly Type[] SlideshowArgs = [typeof(IWorldAccessor), typeof(IRecipeIngredient), typeof(ItemStack[])];
     private static readonly Type[] MealArgs = [typeof(ICoreAPI),
         typeof(Dictionary<CookingRecipeIngredient, HashSet<ItemStack>>).MakeByRefType(), typeof(ItemStack[]), typeof(int), typeof(ItemStack)];
-    private static readonly MethodInfo MealGenerator = AccessTools.DeclaredMethod(typeof(CookingRecipe), "GenerateRandomMeal");
+    private static readonly MethodInfo? MealGenerator = AccessTools.DeclaredMethod(typeof(CookingRecipe), "GenerateRandomMeal");
     internal static bool MealCacheAllowed => MealGenerator != null && !OkusHandbookSystem.HasForeignPatches(MealGenerator);
+    internal static string MealStatus() => MealGenerator == null ? "off - game method missing" :
+        MealCacheAllowed ? "on" :
+        $"off - {OkusHandbookSystem.ForeignOwners(MealGenerator)} patches GenerateRandomMeal";
     private static readonly MethodInfo Satisfies = AccessTools.DeclaredMethod(typeof(CollectibleObject), nameof(CollectibleObject.Satisfies), [typeof(ItemStack), typeof(ItemStack)]);
     private static readonly MethodInfo EqualsStack = AccessTools.DeclaredMethod(typeof(CollectibleObject), nameof(CollectibleObject.Equals), [typeof(ItemStack), typeof(ItemStack), typeof(string[])]);
     private static readonly MethodInfo Drops = AccessTools.DeclaredMethod(typeof(Block), nameof(Block.GetDropsForHandbook), [typeof(ItemStack), typeof(IPlayer)]);
@@ -1264,4 +1267,11 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
 
     private string IndexStatus() => unavailable ?? (failed || build?.CalculationFailed == true ? "unavailable after error" :
         build?.Index != null ? "ready" : "warming up");
+
+    internal string Status() => IndexStatus() switch
+    {
+        "ready" => "on (ready)",
+        "warming up" => "on (warming up)",
+        var reason => "off - " + reason
+    };
 }

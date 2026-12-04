@@ -107,6 +107,7 @@ All compatibility checks are optional and runtime-only. `modinfo.json` depends o
 ### Matcher
 
 - Open the handbook and run `.okus benchmark` to compare the vanilla and Okus matchers on up to 4,000 live pages and print the matcher CPU saved; GUI work is excluded
+- Run `.okus modules` to list enabled modules and the config or foreign patch that turned any off
 - Run `.okus reset-stats`, perform searches, then run `.okus` for snapshot, worker, and apply totals plus coalesced requests
 - For A/B testing, set `"AsyncFiltering": false` and repeat the same searches
 

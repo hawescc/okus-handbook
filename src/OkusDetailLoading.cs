@@ -58,6 +58,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private bool itemHotkey;
     private bool synchronousFallback;
     private bool enabled;
+    private string? disabledReason;
+    private bool overviewEnabled;
+    private string? overviewDisabledReason;
     private bool scrollArmed, scrollReady;
     private GuiHandbookPage? scrollPage;
     private GuiDialogHandbook? scrollDialog;
@@ -131,7 +134,11 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         MethodInfo[] sections = [General, Drops, Obtained, Found, AlloyFor, AlloyFrom,
             Processes, Processor, Ingredient, Created, Extra, Eaten, Storable, Stored];
-        if (History == null || sections.Any(method => method == null)) return;
+        if (History == null || sections.Any(method => method == null))
+        {
+            disabledReason = "game methods missing";
+            return;
+        }
         var hooks = typeof(OkusDetailLoading);
         enabled = mod.Patch(DialogType, "initDetailGui", [], hooks, nameof(EnterComposition), postfix: nameof(Composed),
                 finalizer: nameof(ExitComposition))
@@ -141,10 +148,19 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             && mod.Patch(DialogType, "loadEntries", [], hooks, nameof(DialogChanged))
             && mod.Patch(BehaviorType, nameof(CollectibleBehaviorHandbookTextAndExtraInfo.GetHandbookInfo),
                 OkusDetail.InfoArgs, hooks, nameof(HandbookInfoPrefix), priority: Priority.First);
-        if (enabled && OverviewComposer != null &&
-            mod.Patch(typeof(ModSystemSurvivalHandbook), "OnSurvivalHandbookHotkey", [typeof(KeyCombination)], hooks,
-                nameof(EnterHotkey), finalizer: nameof(ExitHotkey)))
-            mod.Patch(DialogType, nameof(GuiDialogHandbook.OnGuiOpened), [], hooks, transpiler: nameof(DeferOverview));
+        if (!enabled) disabledReason = "patch install failed";
+        if (!enabled)
+            overviewDisabledReason = "staged details off";
+        else if (OverviewComposer == null)
+            overviewDisabledReason = "game methods missing";
+        else if (!mod.Patch(typeof(ModSystemSurvivalHandbook), "OnSurvivalHandbookHotkey", [typeof(KeyCombination)], hooks,
+                     nameof(EnterHotkey), finalizer: nameof(ExitHotkey)))
+            overviewDisabledReason = "patch install failed";
+        else
+        {
+            overviewEnabled = mod.Patch(DialogType, nameof(GuiDialogHandbook.OnGuiOpened), [], hooks, transpiler: nameof(DeferOverview));
+            if (!overviewEnabled) overviewDisabledReason = "patch install failed";
+        }
         if (enabled && mod.Config.AsyncDetailSections)
         {
             mod.Patch(MealPage, nameof(GuiHandbookMealRecipePage.ComposePage), MealComposeArgs, hooks,
@@ -665,4 +681,17 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         (peakSteps.Count == 0 ? "No staged detail timings" :
             "Peak detail steps (ms): " + string.Join(", ", peakSteps.OrderByDescending(step => step.Value)
                 .Select(step => $"{step.Key} {step.Value:F2}")));
+
+    public string Status() => enabled ? "on" : "off - " + (disabledReason ?? "not installed");
+
+    public string OverviewStatus()
+    {
+        if (!overviewEnabled) return "off - " + (overviewDisabledReason ?? "not installed");
+        if (Opened == null || Overview == null) return "off - game methods missing";
+        if (OkusHandbookSystem.HasForeignPatches(Opened))
+            return $"off - {OkusHandbookSystem.ForeignOwners(Opened)} patches OnGuiOpened";
+        if (OkusHandbookSystem.HasForeignPatches(Overview))
+            return $"off - {OkusHandbookSystem.ForeignOwners(Overview)} patches initOverviewGui";
+        return "on";
+    }
 }

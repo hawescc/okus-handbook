@@ -205,4 +205,5 @@ internal sealed class OkusProgressive(OkusHandbookSystem mod)
         return $"Progressive compose {(enabled ? "enabled" : "unavailable")}, {pending.Count} queued, " +
             $"{completed} completed, {failed} failed, other GUI patches: {(foreign.Length == 0 ? "none" : foreign)}";
     }
+
 }

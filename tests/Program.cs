@@ -88,6 +88,7 @@ static class Program
                     throw new Exception($"ARL field {field} was not reset on LeaveWorld");
             Console.WriteLine("PASS ARL adapter lifecycle reset");
             VerifyAstroCompatibility(mod);
+            VerifyModuleReport(mod);
             if (Environment.GetEnvironmentVariable("OKUS_TEST_MODS") is { } modsPath)
                 VerifyInstalledKeyedPatches(mod, modsPath);
             VerifyRepeatedComposeGuard(mod);
@@ -534,6 +535,67 @@ static class Program
                 .UnpatchAll("ARL (Ignore this, look at stacktrace instead! in 99.9% cases the crash is not related to ARL)");
             arl.UnpatchAll("attributerenderinglibrary");
         }
+    }
+
+
+    static void VerifyModuleReport(Assembly mod)
+    {
+        var system = new OkusHandbook.OkusHandbookSystem();
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var config = (OkusHandbook.OkusHandbookConfig)systemType.GetProperty("Config",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(system)!;
+        config.AsyncFiltering = false;
+        config.CullHandbookRendering = false;
+        string report = (string)systemType.GetMethod("ModuleReport",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(system, null)!;
+        foreach (string expected in new[] { "async search: off - AsyncFiltering=false", "render culling: off - CullHandbookRendering=false" })
+            if (!report.Contains(expected, StringComparison.Ordinal))
+                throw new Exception($"Module report missed '{expected}':\n{report}");
+
+        var filterTarget = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes)!;
+        var openedTarget = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.OnGuiOpened), Type.EmptyTypes)!;
+        var harmony = new Harmony("hor.performanceoptimizer");
+        try
+        {
+            var prefix = new HarmonyMethod(typeof(Program).GetMethod(nameof(DummyPrefix),
+                BindingFlags.Static | BindingFlags.NonPublic)!);
+            harmony.Patch(filterTarget, prefix: prefix);
+            harmony.Patch(openedTarget, prefix: prefix);
+            var dropTarget = AccessTools.DeclaredMethod(typeof(Block), nameof(Block.GetDropsForHandbook), [typeof(ItemStack), typeof(IPlayer)])!;
+            harmony.Patch(dropTarget, prefix: prefix);
+            Type filterType = mod.GetType("OkusHandbook.OkusFilter", true)!;
+            object filter = Activator.CreateInstance(filterType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, new object[] { new OkusHandbook.OkusHandbookSystem() }, null)!;
+            string status = (string)filterType.GetMethod("Status", BindingFlags.Instance | BindingFlags.Public)!.Invoke(filter, null)!;
+            if (!status.Contains("HoR Performance Optimizer patches GuiDialogHandbook.FilterItems", StringComparison.Ordinal))
+                throw new Exception($"Filter status missed the foreign owner: {status}");
+
+            Type loadingType = mod.GetType("OkusHandbook.OkusDetailLoading", true)!;
+            object loading = Activator.CreateInstance(loadingType, [new OkusHandbook.OkusHandbookSystem()])!;
+            foreach (string field in new[] { "enabled", "overviewEnabled" })
+                loadingType.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(loading, true);
+            string staged = (string)loadingType.GetMethod("Status", BindingFlags.Instance | BindingFlags.Public)!.Invoke(loading, null)!;
+            string overview = (string)loadingType.GetMethod("OverviewStatus", BindingFlags.Instance | BindingFlags.Public)!.Invoke(loading, null)!;
+            if (staged != "on" || !overview.Contains("HoR Performance Optimizer patches OnGuiOpened", StringComparison.Ordinal))
+                throw new Exception($"Overview deferral status leaked into staged details: staged={staged}, overview={overview}");
+            systemType.GetProperty("DetailLoading", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(system, loading);
+            string withOverview = (string)systemType.GetMethod("ModuleReport",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(system, null)!;
+            if (!withOverview.Contains("staged details: on", StringComparison.Ordinal) ||
+                !withOverview.Contains("hover-H overview: off - HoR Performance Optimizer patches OnGuiOpened", StringComparison.Ordinal))
+                throw new Exception($"Module report did not separate staged details from overview deferral:\n{withOverview}");
+
+            Type dropsType = mod.GetType("OkusHandbook.OkusDrops", true)!;
+            object harvestGate = dropsType.GetMethod("HarvestGate", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null)!;
+            object dropGate = dropsType.GetMethod("DropGate", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null)!;
+            bool harvestBlocked = (bool)harvestGate.GetType().GetProperty("Blocked")!.GetValue(harvestGate)!;
+            bool dropBlocked = (bool)dropGate.GetType().GetProperty("Blocked")!.GetValue(dropGate)!;
+            object? blockedDrop = dropGate.GetType().GetProperty("Method")!.GetValue(dropGate);
+            if (harvestBlocked || !dropBlocked || !ReferenceEquals(blockedDrop, dropTarget))
+                throw new Exception($"GetDropsForHandbook-only patch blocked harvest: harvest={harvestBlocked}, drop={dropBlocked}");
+        }
+        finally { harmony.UnpatchAll("hor.performanceoptimizer"); }
+        Console.WriteLine("PASS module report separates staged details from hover-H overview");
     }
 
     static void VerifyWorkerRecipeResolution(Assembly assembly)

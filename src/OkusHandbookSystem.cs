@@ -46,6 +46,7 @@ public sealed class OkusHandbookSystem : ModSystem
     internal OkusProgressive? Progressive { get; private set; }
     internal OkusCulling? Culling { get; private set; }
     internal bool OnMainThread => Environment.CurrentManagedThreadId == RuntimeEnv.MainThreadId;
+    private readonly Dictionary<string, string> setupFailures = new(StringComparer.OrdinalIgnoreCase);
 
     public override bool ShouldLoad(EnumAppSide forSide) => forSide == EnumAppSide.Client;
 
@@ -109,6 +110,12 @@ public sealed class OkusHandbookSystem : ModSystem
             Drops?.Reset();
             Detail?.Reset(rebuild: true, clearDisk: true);
             return TextCommandResult.Success(Corpus?.Stats() ?? "Persistent caching is off; session indexes cleared.");
+        }).EndSubCommand();
+        cmd.BeginSubCommand("modules").WithDescription("Show enabled modules and why any are off").HandleWith(_ =>
+        {
+            string report = ModuleReport();
+            Api.Logger.Notification($"[Okus Handbook] {report}");
+            return TextCommandResult.Success(report);
         }).EndSubCommand();
         cmd.BeginSubCommand("detail").WithDescription("Show main-thread detail timings and index status").HandleWith(_ =>
         {
@@ -183,8 +190,95 @@ public sealed class OkusHandbookSystem : ModSystem
     private void TrySetup(string feature, Action start)
     {
         try { start(); }
-        catch (Exception ex) { Warn($"could not initialize {feature}", ex); }
+        catch (Exception ex)
+        {
+            setupFailures[feature] = ex.Message;
+            Warn($"could not initialize {feature}", ex);
+        }
     }
+
+    internal string ModuleReport()
+    {
+        var lines = new List<string> { "Okus modules:" };
+        Add("async search", Config.AsyncFiltering ? null : "AsyncFiltering=false", "async search", () => Filter?.Status());
+        Add("static guide cache", Config.PersistentCaching ? null : "PersistentCaching=false", "static guide cache", () => Corpus == null ? null : "on");
+        Add("reverse lookups", Config.ReverseIndexing ? null : "ReverseIndexing=false", "reverse lookups", DropsStatus);
+        Add("detail index", DetailOff(), "detail indexes", () => Detail?.Status());
+        Add("staged details", StagedOff(), "staged detail loading", () => DetailLoading?.Status());
+        Add("hover-H overview", StagedOff(), "staged detail loading", () => DetailLoading?.OverviewStatus());
+        Add("progressive compose", Config.ExperimentalProgressiveCompose ? null : "ExperimentalProgressiveCompose=false",
+            "progressive detail compose", () => Progressive == null ? null : "on");
+        Add("render culling", Config.CullHandbookRendering ? null : "CullHandbookRendering=false",
+            "handbook render culling", () => Culling == null ? null : "on");
+        Add("meal ingredient cap", Config.MealIngredientDisplayLimit > 0 ? null : "MealIngredientDisplayLimit=0",
+            "meal ingredient display cap", () => $"on (limit {Config.MealIngredientDisplayLimit})");
+        Add("meal recipe cache", MealCacheOff(), "detail indexes", () => OkusDetail.MealStatus());
+        return string.Join("\n", lines);
+
+        void Add(string name, string? off, string feature, Func<string?> status)
+        {
+            if (off != null)
+            {
+                lines.Add($"  {name}: off - {off}");
+                return;
+            }
+            if (setupFailures.TryGetValue(feature, out string? error))
+            {
+                lines.Add($"  {name}: off - install failed: {error}");
+                return;
+            }
+            lines.Add($"  {name}: {status() ?? "off - not installed"}");
+        }
+
+        string? DetailOff()
+        {
+            if (!Config.ReverseIndexing) return "ReverseIndexing=false";
+            return Config.DetailOptimizer == "okus" ? null : "DetailOptimizer=optitime";
+        }
+
+        string? StagedOff()
+        {
+            if (Config.DetailOptimizer != "okus") return "DetailOptimizer=optitime";
+            return Config.AsyncDetailGeneration ? null : "AsyncDetailGeneration=false";
+        }
+
+        string? MealCacheOff()
+        {
+            if (!Config.MealRecipeCache) return "MealRecipeCache=false";
+            return Detail == null ? "detail index off" : null;
+        }
+
+        string? DropsStatus()
+        {
+            if (Drops == null) return null;
+            if (!Drops.IsEnabled) return "off - " + (Drops.DisabledReason ?? "not installed");
+            var harvest = OkusDrops.HarvestGate();
+            if (harvest.Method is { } method) return $"off - {ForeignOwners(method)} patches {harvest.Reason}";
+            if (harvest.Reason is { } reason) return "off - " + reason;
+            var drop = OkusDrops.DropGate();
+            if (drop.Method is { } dropMethod) return $"on (drop cache off - {ForeignOwners(dropMethod)} patches {drop.Reason})";
+            if (drop.Reason is { } dropReason) return "on (drop cache off - " + dropReason + ")";
+            if (Drops.DropCacheFailed) return "on (drop cache off after error)";
+            return Drops.PartialReason is { } partial ? "on (" + partial + ")" : "on";
+        }
+    }
+
+    internal static string ForeignOwners(MethodBase? method)
+    {
+        var patches = method == null ? null : Harmony.GetPatchInfo(method);
+        if (patches == null) return "unknown";
+        string[] owners = patches.Owners.Where(owner => owner != Id).Distinct().Select(OwnerName).ToArray();
+        return owners.Length == 0 ? "unknown" : string.Join(", ", owners);
+    }
+
+    private static string OwnerName(string owner) => owner switch
+    {
+        "hor.performanceoptimizer" => "HoR Performance Optimizer",
+        "attributerenderinglibrary" => "Attribute Rendering Library",
+        "astroshandbookloadingfix" => "Astro's Handbook Loading Fix",
+        "com.zaldaryon.optitime" => "OptiTime",
+        _ => owner
+    };
 
     internal void Debug(string message)
     {
