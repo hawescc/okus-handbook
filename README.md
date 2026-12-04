@@ -19,10 +19,6 @@ Client-side handbook performance mod for Vintage Story **1.22.7**
 - Caps oversized recipe lists and makes the cap expandable in clickable chunks
 - Defers overview setup on hover-H until the overview is shown
 
-## Install
-
-Drop `dist/okushandbook_1.0.0.zip` into `Mods`
-
 ## Config
 
 `<game data>/ModConfig/okushandbook.json`:
