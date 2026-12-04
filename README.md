@@ -125,3 +125,7 @@ Final GUI composition and texture upload still run on the client thread. `Experi
 If a section still blocks, first confirm `Detail index: ready` and check for the `incremental detail loading failed; using vanilla` log line. A fallback makes the sections synchronous again.
 
 > **1.23 note:** Some of these optimizations may be replaced by game changes in the next release patch. Re-check detail staging, recipe indexes, and meal tables against 1.23 before carrying them forward.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
