@@ -63,6 +63,12 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
         return "on";
     }
 
+    internal bool IsStaging(GuiDialogHandbook dialog)
+    {
+        if (!states.TryGetValue(dialog, out var state)) return false;
+        lock (state.Sync) return !state.StagingDone && !state.Aborted;
+    }
+
     public void LeaveWorld()
     {
         Interlocked.Increment(ref worldGeneration);

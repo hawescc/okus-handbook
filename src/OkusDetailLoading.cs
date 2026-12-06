@@ -20,6 +20,10 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static readonly MethodInfo Filter = AccessTools.DeclaredMethod(DialogType, nameof(GuiDialogHandbook.FilterItems), []);
     private static readonly MethodInfo Opened = AccessTools.DeclaredMethod(DialogType, nameof(GuiDialogHandbook.OnGuiOpened), []);
     private static readonly FieldInfo OverviewComposer = AccessTools.Field(DialogType, "overviewGui");
+    private static readonly AccessTools.FieldRef<GuiDialogHandbook, Dictionary<string, int>> PageNumbers =
+        AccessTools.FieldRefAccess<GuiDialogHandbook, Dictionary<string, int>>("pageNumberByPageCode");
+    private static readonly AccessTools.FieldRef<GuiDialogHandbook, bool> LoadingPages =
+        AccessTools.FieldRefAccess<GuiDialogHandbook, bool>("loadingPagesAsync");
     private static readonly MethodInfo OnCompose = AccessTools.DeclaredMethod(typeof(ModSystemSurvivalHandbook), "onComposePage");
     private static readonly FieldInfo History = AccessTools.Field(DialogType, "browseHistory");
     private static readonly FieldInfo DetailViewGui = AccessTools.Field(DialogType, "detailViewGui");
@@ -65,7 +69,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private GuiHandbookPage? scrollPage;
     private GuiDialogHandbook? scrollDialog;
     private float scrollValue;
-    private long started, completed, bypassed, recipesStarted, recipesCompleted;
+    private long started, completed, bypassed, recipesStarted, recipesCompleted, lastNotLoaded;
     private readonly Dictionary<string, double> peakSteps = [];
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> expanded = new(StringComparer.Ordinal);
 
@@ -149,6 +153,28 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static OkusDetailLoading? Owner => OkusHandbookSystem.Current?.DetailLoading;
     private bool OnMainThread => mod.OnMainThread;
     private bool IsHoveringItem => mod.Api.World.Player?.InventoryManager.CurrentHoveredSlot?.Itemstack != null;
+
+    private bool HoveredPageReady(GuiDialogHandbook dialog)
+    {
+        var stack = mod.Api.World.Player?.InventoryManager.CurrentHoveredSlot?.Itemstack;
+        if (stack?.Collectible == null) return false;
+        string? code = stack.Collectible.GetCollectibleInterface<IHandBookPageCodeProvider>()?
+            .HandbookPageCodeForStack(mod.Api.World, stack) ?? GuiHandbookItemStackPage.PageCodeForStack(stack);
+        var numbers = PageNumbers(dialog);
+        if (code != null && numbers.ContainsKey(code)) return true;
+        return numbers.ContainsKey(GuiHandbookItemStackPage.PageCodeForStack(new ItemStack(stack.Collectible, 1)));
+    }
+
+    private bool HandbookLoading(GuiDialogHandbook dialog) =>
+        LoadingPages(dialog) || mod.PageBatch?.IsStaging(dialog) == true;
+
+    private void NotifyNotLoaded()
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (lastNotLoaded != 0 && Stopwatch.GetElapsedTime(lastNotLoaded, now).TotalSeconds < 2) return;
+        lastNotLoaded = now;
+        mod.Api.ShowChatMessage("Handbook is still loading; this item page is not ready yet.");
+    }
     private static bool Safe(params MethodInfo[] methods) =>
         methods.All(method => method != null && !OkusHandbookSystem.HasForeignPatches(method));
 
@@ -245,8 +271,15 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         if (Owner is { itemHotkey: true } owner && dialog is GuiDialogSurvivalHandbook &&
             Safe(Opened, Overview) && OverviewComposer.GetValue(dialog) is GuiComposer)
-            owner.deferredOverview = dialog;
-        else dialog.initOverviewGui();
+        {
+            if (owner.HoveredPageReady(dialog))
+            {
+                owner.deferredOverview = dialog;
+                return;
+            }
+            if (owner.HandbookLoading(dialog)) owner.NotifyNotLoaded();
+        }
+        dialog.initOverviewGui();
     }
 
     private static void FilterOverview(GuiDialogHandbook dialog)
