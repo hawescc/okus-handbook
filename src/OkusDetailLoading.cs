@@ -610,7 +610,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             var data = request.Candidates.GetAwaiter().GetResult();
             if (!TryStep(request, data, mod.Config.DetailFrameBudgetMs)) return;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (
+            request.Cancellation.IsCancellationRequested || pending != request ||
+            !request.Dialog.IsOpened() || ActivePage(request.Dialog) != request.Page)
         {
             Cancel();
             return;
