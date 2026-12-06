@@ -16,8 +16,8 @@ Okus moves expensive handbook work off the client thread, publishes pages while 
 ### Page loading
 
 - Publishes game item pages first, then Toolsmith pages, then the rest while the vanilla page builder continues in the background
-- Publishes one batch per frame on the client thread, then reconciles against the vanilla result so duplicates and grouped pages are removed
-- Falls back to the vanilla loader when another mod patches `LoadPages_Async`
+- Publishes one batch per frame on the client thread, then reconciles against the original result so temporary standalone duplicates are removed and grouped pages are kept
+- Stands down when another mod patches `LoadPages_Async`; that mod keeps control of page loading
 - Keeps the overview open and shows a local chat message when hover-H targets a page that is not published yet
 
 ### Detail pages
@@ -112,7 +112,7 @@ All compatibility checks are optional and runtime-only. `modinfo.json` depends o
 - Attribute Rendering Library 3.2.0 is supported through its public handbook and property interfaces, including its `Block.GetDropsForHandbook` postfix and `ItemStack.ItemAttributes` redirection, with variant filtering and live property suppliers preserved
 - OverhaulLib and Toolsmith key-preserving `Equals` prefixes keep the detail index enabled, while definite worker grid matches are disabled so final equality checks stay live
 - Toolsmith's modular-part wet-transition postfix stays live, so affected modular-part sources remain in the live processing scan instead of being treated as static
-- Astro's Handbook Loading Fix prefixes `LoadPages_Async`, so it owns page batch loading when installed; Okus leaves batching to Astro and keeps its async search enabled through Astro's `CountMatches` patch. Use one page batcher
+- Astro's Handbook Loading Fix prefixes `LoadPages_Async`, so it owns page batch loading when installed; Okus leaves batching to Astro and keeps its async search enabled through Astro's `CountMatches` patch. Recommended: use Okus without Astro's Handbook Loading Fix; Okus's page batching supersedes it
 - Handbook Optimizer patches the same handbook methods; Okus treats it as foreign ownership and falls back per feature. The combination is not supported; use one optimizer
 - A Culinary Artillery keeps control of meal generation, so Okus disables its meal recipe cache while ACA is present
 - Built for 1.22.7; 1.23 is untested
