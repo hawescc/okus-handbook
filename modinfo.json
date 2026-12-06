@@ -5,7 +5,7 @@
   "authors": ["hawescc"],
   "iconPath": "modicon.png",
   "description": "Moves handbook search off the game thread and speeds up safe handbook lookups.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "side": "client",
   "requiredOnServer": false,
   "dependencies": { "game": "1.22.7" }
