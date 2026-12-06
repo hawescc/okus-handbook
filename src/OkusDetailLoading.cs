@@ -96,10 +96,12 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public readonly List<ItemStack> BreakBlocks = [];
         public IEnumerator<string>? Steps;
         public RichTextComponentBase[]? Result;
-        public Task<Bulk>? Bulk;
+        public Task<IngredientBulk>? IngredientWork;
+        public Task<CreatedBulk>? CreatedWork;
+        public bool IngredientConsumed;
+        public bool CreatedConsumed;
         public readonly CancellationTokenSource Cancellation = new();
         public readonly OkusTextureDeferral.Owner Textures = new();
-        public bool BulkConsumed;
     }
 
     private sealed class PendingMeal(GuiHandbookMealRecipePage page, GuiDialogHandbook dialog,
@@ -137,7 +139,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
     }
 
-    private sealed record Bulk(List<RichTextComponentBase> Ingredient, List<RichTextComponentBase> Created, bool HaveText);
+    private sealed record IngredientBulk(List<RichTextComponentBase> Components, bool HaveText);
+    private sealed record CreatedBulk(List<RichTextComponentBase> Components, bool HaveText);
     private static MethodInfo Section(string name) => AccessTools.DeclaredMethod(BehaviorType, name);
     private static OkusDetailLoading? Owner => OkusHandbookSystem.Current?.DetailLoading;
     private bool OnMainThread => mod.OnMainThread;
@@ -177,19 +180,21 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static bool Safe(params MethodInfo[] methods) =>
         methods.All(method => method != null && !OkusHandbookSystem.HasForeignPatches(method));
 
-    private static bool WorkerSafe(params MethodInfo[] methods)
+    private static bool WorkerSafe(MethodInfo method)
     {
-        foreach (var method in methods)
-        {
-            if (method == null) return false;
-            var patches = Harmony.GetPatchInfo(method);
-            if (patches == null) continue;
-            if (patches.Prefixes.Any(p => p.owner != OkusHandbookSystem.Id) ||
-                patches.Postfixes.Any(p => p.owner != OkusHandbookSystem.Id) ||
-                patches.Finalizers.Any(p => p.owner != OkusHandbookSystem.Id)) return false;
-        }
+        var patches = Harmony.GetPatchInfo(method);
+        if (patches == null) return true;
+        if (patches.Prefixes.Any(p => p.owner != OkusHandbookSystem.Id) ||
+            patches.Postfixes.Any(p => p.owner != OkusHandbookSystem.Id) ||
+            patches.Finalizers.Any(p => p.owner != OkusHandbookSystem.Id)) return false;
+        foreach (var patch in patches.Transpilers)
+            if (patch.owner != OkusHandbookSystem.Id && !AuditedTranspiler(patch.PatchMethod)) return false;
         return true;
     }
+
+    private static bool AuditedTranspiler(MethodInfo method) =>
+        method.DeclaringType?.FullName == "CombatOverhaul.Integration.HandbookGroupedWeaponPatches" &&
+        method.Name == "AddCreatedByInfoTranspiler";
 
     public void Install()
     {
@@ -457,7 +462,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             if (!(mod.Detail?.RunStep(data, request.Steps) ?? request.Steps.MoveNext())) return true;
             string step = request.Steps.Current;
             peakSteps[step] = Math.Max(peakSteps.GetValueOrDefault(step), Stopwatch.GetElapsedTime(stepStart).TotalMilliseconds);
-            if (request.Bulk is { IsCompleted: false }) return false;
+            if (request.IngredientWork is { IsCompleted: false } || request.CreatedWork is { IsCompleted: false }) return false;
             if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= budgetMs) return false;
         }
     }
@@ -650,20 +655,31 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             Stopwatch.GetElapsedTime(composeStart).TotalMilliseconds);
     }
 
-    private Task<Bulk> StartBulk(Pending job, ICoreClientAPI api, ItemStack[] stacks,
+    private Task<IngredientBulk> StartIngredient(Pending job, ICoreClientAPI api, ItemStack[] stacks,
+        ActionConsumable<string> open, ItemStack stack, float top, List<ItemStack> containers,
+        List<ItemStack> fuels, List<ItemStack> molds, bool haveText)
+    {
+        return OkusWork.Run(OkusLane.Interactive, _ =>
+        {
+            using var own = OkusTextureDeferral.Own(job.Textures);
+            var components = new List<RichTextComponentBase>();
+            bool after = (bool)Ingredient.Invoke(job.Behavior,
+                [api, stacks, open, stack, components, top, containers, fuels, molds, haveText])!;
+            return new IngredientBulk(Cap(components, api, job), after);
+        }, job.Cancellation.Token);
+    }
+
+    private Task<CreatedBulk> StartCreated(Pending job, ICoreClientAPI api, ItemStack[] stacks,
         ActionConsumable<string> open, ItemStack stack, float top, List<ItemStack> containers,
         List<ItemStack> fuels, List<ItemStack> molds, List<ItemStack> anvils, bool haveText)
     {
         return OkusWork.Run(OkusLane.Interactive, _ =>
         {
             using var own = OkusTextureDeferral.Own(job.Textures);
-            var ingredient = new List<RichTextComponentBase>();
-            bool afterIngredient = (bool)Ingredient.Invoke(job.Behavior,
-                [api, stacks, open, stack, ingredient, top, containers, fuels, molds, haveText])!;
-            var created = new List<RichTextComponentBase>();
-            bool afterCreated = (bool)Created.Invoke(job.Behavior,
-                [api, stacks, open, stack, created, top, containers, fuels, molds, anvils, afterIngredient])!;
-            return new Bulk(Cap(ingredient, api, job), Cap(created, api, job), afterCreated);
+            var components = new List<RichTextComponentBase>();
+            bool after = (bool)Created.Invoke(job.Behavior,
+                [api, stacks, open, stack, components, top, containers, fuels, molds, anvils, haveText])!;
+            return new CreatedBulk(Cap(components, api, job), after);
         }, job.Cancellation.Token);
     }
 
@@ -746,25 +762,37 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         yield return "processing";
         haveText = Test(Processor, api, stacks, open, stack, components, top, bottom, containers, fuels, molds, anvils, haveText);
         yield return "processors";
-        if (mod.Config.AsyncDetailSections && WorkerSafe(Ingredient, Created))
+        if (mod.Config.AsyncDetailSections && WorkerSafe(Ingredient))
         {
-            job.Bulk ??= StartBulk(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
-            while (!job.Bulk.IsCompleted) yield return "ingredient recipes";
-            var bulk = job.Bulk.GetAwaiter().GetResult();
+            job.IngredientWork ??= StartIngredient(job, api, stacks, open, stack, top, containers, fuels, molds, haveText);
+            while (!job.IngredientWork.IsCompleted) yield return "ingredient recipes";
+            var ingredient = job.IngredientWork.GetAwaiter().GetResult();
             OkusTextureDeferral.Flush(job.Textures);
-            components.AddRange(bulk.Ingredient);
-            components.AddRange(bulk.Created);
-            job.BulkConsumed = true;
-            haveText = bulk.HaveText;
-            yield return "creation recipes";
+            components.AddRange(ingredient.Components);
+            job.IngredientConsumed = true;
+            haveText = ingredient.HaveText;
         }
         else
         {
             haveText = Test(Ingredient, api, stacks, open, stack, components, top, containers, fuels, molds, haveText);
-            yield return "ingredient recipes";
-            Test(Created, api, stacks, open, stack, components, top, containers, fuels, molds, anvils, haveText);
-            yield return "creation recipes";
         }
+        yield return "ingredient recipes";
+
+        if (mod.Config.AsyncDetailSections && WorkerSafe(Created))
+        {
+            job.CreatedWork ??= StartCreated(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
+            while (!job.CreatedWork.IsCompleted) yield return "creation recipes";
+            var created = job.CreatedWork.GetAwaiter().GetResult();
+            OkusTextureDeferral.Flush(job.Textures);
+            components.AddRange(created.Components);
+            job.CreatedConsumed = true;
+            haveText = created.HaveText;
+        }
+        else
+        {
+            Test(Created, api, stacks, open, stack, components, top, containers, fuels, molds, anvils, haveText);
+        }
+        yield return "creation recipes";
         Extra.Invoke(job.Behavior, [api, stack, components, top]);
         Eaten.Invoke(job.Behavior, [api, stack, components, top]);
         yield return "extra sections";
@@ -792,10 +820,12 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
     private void DisposeLateBulk(Pending request)
     {
-        if (request.BulkConsumed) return;
-        var bulk = request.Bulk;
-        if (bulk == null) return;
-        DisposeLater(bulk, action => mod.Api.Event.EnqueueMainThreadTask(action, "okushandbook-discard"), Dispose);
+        if (!request.IngredientConsumed)
+            DisposeLater(request.IngredientWork, action => mod.Api.Event.EnqueueMainThreadTask(action, "okushandbook-discard"),
+                bulk => Dispose(bulk.Components));
+        if (!request.CreatedConsumed)
+            DisposeLater(request.CreatedWork, action => mod.Api.Event.EnqueueMainThreadTask(action, "okushandbook-discard"),
+                bulk => Dispose(bulk.Components));
     }
 
     private static void DisposeLater<T>(Task<T>? task, Action<Action> dispatch, Action<T> dispose)
@@ -814,10 +844,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }, TaskScheduler.Default);
     }
 
-    private static void Dispose(Bulk bulk)
+    private static void Dispose(List<RichTextComponentBase> components)
     {
-        foreach (var component in bulk.Ingredient) component.Dispose();
-        foreach (var component in bulk.Created) component.Dispose();
+        foreach (var component in components) component.Dispose();
     }
 
     public void ResetStats()
