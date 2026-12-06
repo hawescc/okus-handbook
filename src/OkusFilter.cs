@@ -31,6 +31,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
     private sealed class State
     {
         public long Generation;
+        public long RunningGeneration;
         public bool Running, Pending, Disabled, Disposed;
         public Exception? DispatchError;
         public List<GuiHandbookPage>? Source;
@@ -84,6 +85,8 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         if (!states.TryGetValue(dialog, out var state)) return;
         Interlocked.Increment(ref state.Generation);
         state.Pending = false;
+        state.Running = false;
+        state.RunningGeneration = 0;
         state.Source = null;
         state.Disposed |= disposing;
         state.Work?.Cancel();
@@ -256,6 +259,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         if (Interlocked.Exchange(ref state.DispatchError, null) is { } dispatchError)
         {
             state.Running = false;
+            state.RunningGeneration = 0;
             Disable(state, dispatchError);
         }
         if (state.Disabled || state.Disposed || Loading(dialog) || UseVanilla()) return true;
@@ -269,12 +273,14 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         try
         {
             state.Running = true;
+            state.RunningGeneration = generation;
             Start(dialog, state, generation);
             return false;
         }
         catch (Exception ex)
         {
             state.Running = false;
+            state.RunningGeneration = 0;
             Disable(state, ex);
             return true;
         }
@@ -416,7 +422,9 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
 
     private void Complete(GuiDialogHandbook dialog, State state, long generation, int epoch, string? search, string? category, long elapsed, Exception? error)
     {
+        if (state.RunningGeneration != generation) return;
         state.Running = false;
+        state.RunningGeneration = 0;
         bool pending = state.Pending;
         state.Pending = false;
         if (state.Disposed || epoch != Volatile.Read(ref worldEpoch) || OkusHandbookSystem.Current != mod) return;
