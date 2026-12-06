@@ -5,6 +5,7 @@ using HarmonyLib;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
 using Vintagestory.API.Config;
+using Vintagestory.API.Util;
 using Vintagestory.GameContent;
 
 namespace OkusHandbook;
@@ -146,6 +147,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         var stack = mod.Api.World.Player?.InventoryManager.CurrentHoveredSlot?.Itemstack;
         if (stack?.Collectible == null) return false;
+        var stacks = ObjectCacheUtil.TryGet<ItemStack[]>(mod.Api, "handbookallstacks");
+        if (mod.Detail?.IsBuilding(stacks) == true) return false;
         string? code = stack.Collectible.GetCollectibleInterface<IHandBookPageCodeProvider>()?
             .HandbookPageCodeForStack(mod.Api.World, stack) ?? GuiHandbookItemStackPage.PageCodeForStack(stack);
         var numbers = PageNumbers(dialog);
@@ -154,7 +157,17 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     }
 
     private bool HandbookLoading(GuiDialogHandbook dialog) =>
-        LoadingPages(dialog) || mod.PageBatch?.IsStaging(dialog) == true;
+        LoadingPages(dialog) || mod.PageBatch?.IsStaging(dialog) == true
+        || mod.Detail?.IsBuilding(ObjectCacheUtil.TryGet<ItemStack[]>(mod.Api, "handbookallstacks")) == true;
+
+    private static bool OpenDetailPrefix(GuiDialogHandbook __instance, string pageCode)
+    {
+        var owner = Owner;
+        if (owner is not { enabled: true, itemHotkey: true, OnMainThread: true }) return true;
+        if (!owner.HandbookLoading(__instance)) return true;
+        owner.NotifyNotLoaded();
+        return false;
+    }
 
     private void NotifyNotLoaded()
     {
@@ -178,6 +191,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         var hooks = typeof(OkusDetailLoading);
         enabled = mod.Patch(DialogType, "initDetailGui", [], hooks, nameof(EnterComposition), postfix: nameof(Composed),
                 finalizer: nameof(ExitComposition))
+            && mod.Patch(DialogType, nameof(GuiDialogHandbook.OpenDetailPageFor), [typeof(string)], hooks, nameof(OpenDetailPrefix))
             && mod.Patch(DialogType, nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)], hooks, postfix: nameof(Rendered))
             && mod.Patch(DialogType, nameof(GuiDialogHandbook.OnGuiClosed), [], hooks, nameof(DialogChanged))
             && mod.Patch(DialogType, nameof(GuiDialogHandbook.Dispose), [], hooks, nameof(DialogChanged))
@@ -713,7 +727,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         yield return "processing";
         haveText = Test(Processor, api, stacks, open, stack, components, top, bottom, containers, fuels, molds, anvils, haveText);
         yield return "processors";
-        if (mod.Config.AsyncDetailSections)
+        if (mod.Config.AsyncDetailSections && Safe(Ingredient, Created))
         {
             job.Bulk ??= StartBulk(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
             while (!job.Bulk.IsCompleted) yield return "ingredient recipes";
