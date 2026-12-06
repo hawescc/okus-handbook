@@ -334,7 +334,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         owner.CancelMeal();
         owner.pending = new Pending(dialog, page, inSlot, __instance, capi, allStacks, openDetailPageFor);
         owner.started++;
-        if (owner.TryCompleteNow(owner.pending))
+        var inline = owner.TryCompleteNow(owner.pending);
+        if (inline == InlineResult.Done)
         {
             var done = owner.pending;
             owner.pending = null;
@@ -345,30 +346,37 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             __result = done.Result!;
             return false;
         }
+        if (inline == InlineResult.Failed)
+        {
+            owner.Cancel();
+            return true;
+        }
         __result = Loading(capi);
         return false;
     }
 
+    private enum InlineResult { Done, Pending, Failed }
+
     // Pages whose index and sections are already ready should not pay for a
     // loading frame and a second ReloadPage compose. Build them inline under a
     // small frame budget; slower pages keep the existing staged path.
-    private bool TryCompleteNow(Pending request)
+    private InlineResult TryCompleteNow(Pending request)
     {
         try
         {
-            if (mod.Detail?.WaitForIndex(request.Stacks) == true) return false;
+            if (mod.Detail?.WaitForIndex(request.Stacks) == true) return InlineResult.Pending;
             request.Candidates ??= mod.Detail?.PrepareDetail(request.Stacks, request.Target)
                 ?? Task.FromResult(new OkusDetail.Prepared(request.Stacks));
-            if (!request.Candidates.IsCompletedSuccessfully) return false;
+            if (!request.Candidates.IsCompletedSuccessfully) return InlineResult.Pending;
             var data = request.Candidates.GetAwaiter().GetResult();
-            if (!TryStep(request, data, 8)) return false;
+            if (!TryStep(request, data, 8)) return InlineResult.Pending;
             request.Result = request.Components.ToArray();
-            return true;
+            return InlineResult.Done;
         }
         catch (Exception ex)
         {
             mod.Debug("inline detail compose skipped: " + ex.Message);
-            return false;
+            return InlineResult.Failed;
         }
     }
 
