@@ -177,6 +177,20 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static bool Safe(params MethodInfo[] methods) =>
         methods.All(method => method != null && !OkusHandbookSystem.HasForeignPatches(method));
 
+    private static bool WorkerSafe(params MethodInfo[] methods)
+    {
+        foreach (var method in methods)
+        {
+            if (method == null) return false;
+            var patches = Harmony.GetPatchInfo(method);
+            if (patches == null) continue;
+            if (patches.Prefixes.Any(p => p.owner != OkusHandbookSystem.Id) ||
+                patches.Postfixes.Any(p => p.owner != OkusHandbookSystem.Id) ||
+                patches.Finalizers.Any(p => p.owner != OkusHandbookSystem.Id)) return false;
+        }
+        return true;
+    }
+
     public void Install()
     {
         MethodInfo[] sections = [General, Drops, Obtained, Found, AlloyFor, AlloyFrom,
@@ -732,7 +746,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         yield return "processing";
         haveText = Test(Processor, api, stacks, open, stack, components, top, bottom, containers, fuels, molds, anvils, haveText);
         yield return "processors";
-        if (mod.Config.AsyncDetailSections && Safe(Ingredient, Created))
+        if (mod.Config.AsyncDetailSections && WorkerSafe(Ingredient, Created))
         {
             job.Bulk ??= StartBulk(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
             while (!job.Bulk.IsCompleted) yield return "ingredient recipes";
