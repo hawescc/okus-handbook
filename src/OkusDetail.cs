@@ -903,8 +903,6 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
 
     internal ItemStack[] Harvest(ItemStack[] stacks, ItemStack target) => Select(Section.Harvest, stacks, target);
 
-    internal bool IsBuilding(ItemStack[]? stacks = null) => WaitForIndex(stacks ?? Snapshot(mod.Api) ?? []);
-
     internal bool WaitForIndex(ItemStack[] stacks)
     {
         if (Ready(stacks) != null || failed || unavailable != null || !ReferenceEquals(Snapshot(mod.Api), stacks)) return false;

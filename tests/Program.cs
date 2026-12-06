@@ -101,6 +101,7 @@ static class Program
             VerifySearchOwnership(mod);
             VerifyPageStagingState(mod);
             VerifyLateDisposal(mod);
+            VerifyDetailOpenGuard(mod);
             return 0;
         }
         catch (Exception ex)
@@ -745,6 +746,45 @@ static class Program
             throw new Exception("already-completed result was not disposed once");
 
         Console.WriteLine("PASS late disposal handles completions at any point");
+    }
+
+    static void VerifyDetailOpenGuard(Assembly mod)
+    {
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var current = systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        object? previous = current.GetValue(null);
+        int mainThread = RuntimeEnv.MainThreadId;
+        RuntimeEnv.MainThreadId = Environment.CurrentManagedThreadId;
+        try
+        {
+            var system = new OkusHandbook.OkusHandbookSystem();
+            current.SetValue(null, system);
+            Type loadingType = mod.GetType("OkusHandbook.OkusDetailLoading", true)!;
+            object loading = Activator.CreateInstance(loadingType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, new object[] { system }, null)!;
+            systemType.GetProperty("DetailLoading", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .SetValue(system, loading);
+            loadingType.GetField("itemHotkey", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(loading, true);
+            loadingType.GetField("enabled", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(loading, true);
+
+            var dialog = (GuiDialogHandbook)RuntimeHelpers.GetUninitializedObject(typeof(GuiDialogHandbook));
+            typeof(GuiDialogHandbook).GetField("pageNumberByPageCode", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .SetValue(dialog, new Dictionary<string, int> { ["published"] = 0 });
+            typeof(GuiDialogHandbook).GetField("loadingPagesAsync", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .SetValue(dialog, true);
+
+            MethodInfo prefix = loadingType.GetMethod("OpenDetailPrefix", BindingFlags.Static | BindingFlags.NonPublic)!;
+            if ((bool)prefix.Invoke(null, [dialog, "published"])! == false)
+                throw new Exception("loading guard blocked an already published page");
+            if ((bool)prefix.Invoke(null, [dialog, "missing"])!)
+                throw new Exception("loading guard allowed an unpublished page during loading");
+            Console.WriteLine("PASS loading guard only blocks unpublished pages");
+        }
+        finally
+        {
+            current.SetValue(null, previous);
+            RuntimeEnv.MainThreadId = mainThread;
+        }
     }
 
     static void VerifyRecipeRegistry(Assembly assembly)

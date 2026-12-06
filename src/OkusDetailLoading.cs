@@ -147,8 +147,6 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         var stack = mod.Api.World.Player?.InventoryManager.CurrentHoveredSlot?.Itemstack;
         if (stack?.Collectible == null) return false;
-        var stacks = ObjectCacheUtil.TryGet<ItemStack[]>(mod.Api, "handbookallstacks");
-        if (mod.Detail?.IsBuilding(stacks) == true) return false;
         string? code = stack.Collectible.GetCollectibleInterface<IHandBookPageCodeProvider>()?
             .HandbookPageCodeForStack(mod.Api.World, stack) ?? GuiHandbookItemStackPage.PageCodeForStack(stack);
         var numbers = PageNumbers(dialog);
@@ -157,13 +155,13 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     }
 
     private bool HandbookLoading(GuiDialogHandbook dialog) =>
-        LoadingPages(dialog) || mod.PageBatch?.IsStaging(dialog) == true
-        || mod.Detail?.IsBuilding(ObjectCacheUtil.TryGet<ItemStack[]>(mod.Api, "handbookallstacks")) == true;
+        LoadingPages(dialog) || mod.PageBatch?.IsStaging(dialog) == true;
 
     private static bool OpenDetailPrefix(GuiDialogHandbook __instance, string pageCode)
     {
         var owner = Owner;
         if (owner is not { enabled: true, itemHotkey: true, OnMainThread: true }) return true;
+        if (PageNumbers(__instance).ContainsKey(pageCode)) return true;
         if (!owner.HandbookLoading(__instance)) return true;
         owner.NotifyNotLoaded();
         return false;
@@ -174,7 +172,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         long now = Stopwatch.GetTimestamp();
         if (lastNotLoaded != 0 && Stopwatch.GetElapsedTime(lastNotLoaded, now).TotalSeconds < 2) return;
         lastNotLoaded = now;
-        mod.Api.ShowChatMessage("Handbook is still loading; this item page is not ready yet.");
+        mod.Api?.ShowChatMessage("Handbook is still loading; this item page is not ready yet.");
     }
     private static bool Safe(params MethodInfo[] methods) =>
         methods.All(method => method != null && !OkusHandbookSystem.HasForeignPatches(method));
