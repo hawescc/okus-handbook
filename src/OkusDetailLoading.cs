@@ -180,22 +180,6 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static bool Safe(params MethodInfo[] methods) =>
         methods.All(method => method != null && !OkusHandbookSystem.HasForeignPatches(method));
 
-    private static bool WorkerSafe(MethodInfo method)
-    {
-        var patches = Harmony.GetPatchInfo(method);
-        if (patches == null) return true;
-        if (patches.Prefixes.Any(p => p.owner != OkusHandbookSystem.Id) ||
-            patches.Postfixes.Any(p => p.owner != OkusHandbookSystem.Id) ||
-            patches.Finalizers.Any(p => p.owner != OkusHandbookSystem.Id)) return false;
-        foreach (var patch in patches.Transpilers)
-            if (patch.owner != OkusHandbookSystem.Id && !AuditedTranspiler(patch.PatchMethod)) return false;
-        return true;
-    }
-
-    private static bool AuditedTranspiler(MethodInfo method) =>
-        method.DeclaringType?.FullName == "CombatOverhaul.Integration.HandbookGroupedWeaponPatches" &&
-        method.Name == "AddCreatedByInfoTranspiler";
-
     public void Install()
     {
         MethodInfo[] sections = [General, Drops, Obtained, Found, AlloyFor, AlloyFrom,
@@ -762,7 +746,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         yield return "processing";
         haveText = Test(Processor, api, stacks, open, stack, components, top, bottom, containers, fuels, molds, anvils, haveText);
         yield return "processors";
-        if (mod.Config.AsyncDetailSections && WorkerSafe(Ingredient))
+        if (mod.Config.AsyncDetailSections)
         {
             job.IngredientWork ??= StartIngredient(job, api, stacks, open, stack, top, containers, fuels, molds, haveText);
             while (!job.IngredientWork.IsCompleted) yield return "ingredient recipes";
@@ -778,7 +762,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
         yield return "ingredient recipes";
 
-        if (mod.Config.AsyncDetailSections && WorkerSafe(Created))
+        if (mod.Config.AsyncDetailSections)
         {
             job.CreatedWork ??= StartCreated(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
             while (!job.CreatedWork.IsCompleted) yield return "creation recipes";
