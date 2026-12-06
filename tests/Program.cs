@@ -99,6 +99,7 @@ static class Program
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
             VerifySearchOwnership(mod);
+            VerifyPageStagingState(mod);
             return 0;
         }
         catch (Exception ex)
@@ -687,6 +688,37 @@ static class Program
             current.SetValue(null, previous);
             RuntimeEnv.MainThreadId = mainThread;
         }
+    }
+
+    static void VerifyPageStagingState(Assembly mod)
+    {
+        Type batchType = mod.GetType("OkusHandbook.OkusPageBatch", true)!;
+        object batch = Activator.CreateInstance(batchType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, new object[] { new OkusHandbook.OkusHandbookSystem() }, null)!;
+        var dialog = (GuiDialogHandbook)RuntimeHelpers.GetUninitializedObject(typeof(GuiDialogHandbook));
+        object table = batchType.GetField("states", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(batch)!;
+        object state = table.GetType().GetMethod("GetOrCreateValue")!.Invoke(table, new object[] { dialog })!;
+        Type stateType = state.GetType();
+        void Set(string name, bool value) =>
+            stateType.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(state, value);
+        MethodInfo isStaging = batchType.GetMethod("IsStaging", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        Set("StagingDone", true);
+        Set("Finished", false);
+        Set("Aborted", false);
+        if (!(bool)isStaging.Invoke(batch, new object[] { dialog })!)
+            throw new Exception("queued chunks after the producer finished were not treated as staging");
+
+        Set("Finished", true);
+        if ((bool)isStaging.Invoke(batch, new object[] { dialog })!)
+            throw new Exception("finished batch still reported staging");
+
+        Set("Finished", false);
+        Set("Aborted", true);
+        if ((bool)isStaging.Invoke(batch, new object[] { dialog })!)
+            throw new Exception("aborted batch still reported staging");
+
+        Console.WriteLine("PASS page staging covers queued chunks until finish");
     }
 
     static void VerifyRecipeRegistry(Assembly assembly)

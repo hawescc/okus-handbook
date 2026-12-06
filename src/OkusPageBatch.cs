@@ -66,7 +66,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
     internal bool IsStaging(GuiDialogHandbook dialog)
     {
         if (!states.TryGetValue(dialog, out var state)) return false;
-        lock (state.Sync) return !state.StagingDone && !state.Aborted;
+        lock (state.Sync) return !state.Finished && !state.Aborted;
     }
 
     public void LeaveWorld()
