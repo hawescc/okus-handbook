@@ -47,26 +47,38 @@ internal static class OkusWork
 
     public static async Task<T> Run<T>(OkusLane lane, Func<CancellationToken, T> work, CancellationToken token = default)
     {
-        CancellationTokenSource? linked = null;
         var lifetimeToken = Volatile.Read(ref lifetime).Token;
+        if (token.IsCancellationRequested)
+        {
+            Interlocked.Increment(ref canceled);
+            throw new OperationCanceledException(token);
+        }
+        if (lifetimeToken.IsCancellationRequested)
+        {
+            Interlocked.Increment(ref canceled);
+            throw new OperationCanceledException(lifetimeToken);
+        }
+
+        CancellationTokenSource? linked = null;
         var ct = lifetimeToken;
         if (token.CanBeCanceled)
         {
             linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetimeToken);
             ct = linked.Token;
         }
-        ct.ThrowIfCancellationRequested();
         var gate = Gate(lane);
+        var budget = backgroundBudget;
         bool gateHeld = false, budgetHeld = false;
         Interlocked.Increment(ref queued);
         long waitStart = Stopwatch.GetTimestamp();
         try
         {
+            ct.ThrowIfCancellationRequested();
             await gate.WaitAsync(ct).ConfigureAwait(false);
             gateHeld = true;
             if (lane is OkusLane.Background or OkusLane.Loading)
             {
-                await backgroundBudget.WaitAsync(ct).ConfigureAwait(false);
+                await budget.WaitAsync(ct).ConfigureAwait(false);
                 budgetHeld = true;
             }
             Interlocked.Add(ref waitTicks, Stopwatch.GetTimestamp() - waitStart);
@@ -89,7 +101,7 @@ internal static class OkusWork
         }
         finally
         {
-            if (budgetHeld) backgroundBudget.Release();
+            if (budgetHeld) budget.Release();
             if (gateHeld) gate.Release();
             linked?.Dispose();
             Interlocked.Decrement(ref queued);
@@ -99,8 +111,8 @@ internal static class OkusWork
     public static string Stats()
     {
         long starts = Interlocked.Read(ref started);
-        double wait = Interlocked.Read(ref waitTicks) / (double)Stopwatch.Frequency;
-        double run = Interlocked.Read(ref runTicks) / (double)Stopwatch.Frequency;
+        double wait = Interlocked.Read(ref waitTicks) * 1000.0 / Stopwatch.Frequency;
+        double run = Interlocked.Read(ref runTicks) * 1000.0 / Stopwatch.Frequency;
         return $"background budget {BackgroundBudget}, queued {QueueDepth}, started {starts}, completed {Interlocked.Read(ref completed)}, " +
             $"canceled {Interlocked.Read(ref canceled)}, avg wait {(starts == 0 ? 0 : wait / starts):F1} ms, " +
             $"avg run {(starts == 0 ? 0 : run / starts):F1} ms";

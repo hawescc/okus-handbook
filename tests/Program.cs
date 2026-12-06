@@ -102,6 +102,7 @@ static class Program
             VerifyPageStagingState(mod);
             VerifyLateDisposal(mod);
             VerifyDetailOpenGuard(mod);
+            VerifyWorkerCancellation(mod);
             return 0;
         }
         catch (Exception ex)
@@ -785,6 +786,36 @@ static class Program
             current.SetValue(null, previous);
             RuntimeEnv.MainThreadId = mainThread;
         }
+    }
+
+    static void VerifyWorkerCancellation(Assembly mod)
+    {
+        Type workType = mod.GetType("OkusHandbook.OkusWork", true)!;
+        Type laneType = mod.GetType("OkusHandbook.OkusLane", true)!;
+        object search = Enum.Parse(laneType, "Search");
+        MethodInfo run = workType.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            .First(m => m.Name == "Run" && m.IsGenericMethodDefinition && m.GetParameters().Length == 3
+                && m.GetParameters()[1].ParameterType.IsGenericType
+                && m.GetParameters()[1].ParameterType.GetGenericTypeDefinition() == typeof(System.Func<,>))
+            .MakeGenericMethod(typeof(int));
+        var queue = workType.GetProperty("QueueDepth", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        long before = (long)queue.GetValue(null)!;
+        System.Func<CancellationToken, int> body = _ => 1;
+
+        using (var canceled = new CancellationTokenSource())
+        {
+            canceled.Cancel();
+            var task = (Task<int>)run.Invoke(null, [search, body, canceled.Token])!;
+            try { task.GetAwaiter().GetResult(); throw new Exception("pre-canceled work completed"); }
+            catch (OperationCanceledException) { }
+            if ((long)queue.GetValue(null)! != before)
+                throw new Exception("pre-canceled work changed the queue count");
+        }
+
+        var normal = (Task<int>)run.Invoke(null, [search, body, CancellationToken.None])!;
+        if (normal.GetAwaiter().GetResult() != 1)
+            throw new Exception("worker did not run after a pre-canceled job");
+        Console.WriteLine("PASS pre-canceled work leaves the queue intact");
     }
 
     static void VerifyRecipeRegistry(Assembly assembly)
