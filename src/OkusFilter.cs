@@ -39,6 +39,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         public readonly List<int> LivePages = [];
         public readonly List<Entry> Input = [];
         public readonly List<Score> Output = [];
+        public CancellationTokenSource? Work;
     }
 
     internal readonly record struct Entry(GuiHandbookPage Page, string? Category, bool Excluded, string Title, string Text, float Weight);
@@ -85,6 +86,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         state.Pending = false;
         state.Source = null;
         state.Disposed |= disposing;
+        state.Work?.Cancel();
         if (!disposing) ResetArl();
     }
 
@@ -287,21 +289,30 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         Snapshot(dialog, category, state);
         snapshotTicks += Stopwatch.GetTimestamp() - started;
         int batch = mod.Config.BatchFiltering ? mod.Config.BatchSize : int.MaxValue;
-        _ = OkusWork.Run(OkusLane.Interactive, () =>
+        state.Work?.Cancel();
+        state.Work?.Dispose();
+        state.Work = new CancellationTokenSource();
+        var token = state.Work.Token;
+        _ = OkusWork.Run(OkusLane.Search, _ =>
         {
             Exception? error = null;
             long workStarted = Stopwatch.GetTimestamp();
             try
             {
                 Match(state.Input, rawSearch ?? "", category, batch, state.Output, () =>
-                    generation != Volatile.Read(ref state.Generation) || epoch != Volatile.Read(ref worldEpoch));
+                    token.IsCancellationRequested || generation != Volatile.Read(ref state.Generation)
+                    || epoch != Volatile.Read(ref worldEpoch));
+            }
+            catch (OperationCanceledException)
+            {
+                return;
             }
             catch (Exception ex)
             {
                 error = ex;
             }
             long elapsed = Stopwatch.GetTimestamp() - workStarted;
-            if (epoch != Volatile.Read(ref worldEpoch)) return;
+            if (token.IsCancellationRequested || epoch != Volatile.Read(ref worldEpoch)) return;
             try
             {
                 mod.Api.Event.EnqueueMainThreadTask(() => Complete(dialog, state, generation, epoch, rawSearch, category, elapsed, error), "okushandbook-filter");
@@ -311,7 +322,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
                 Interlocked.Exchange(ref state.DispatchError, ex);
                 Volatile.Write(ref dispatchFailed, 1);
             }
-        });
+        }, token);
     }
 
     private void Snapshot(GuiDialogHandbook dialog, string? category, State state)

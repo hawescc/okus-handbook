@@ -13,6 +13,10 @@ public sealed class OkusHandbookConfig
     public int BatchSize { get; set; } = 512;
     public bool BatchPageLoading { get; set; } = true;
     public int PageBatchSize { get; set; } = 512;
+    public int WorkerBudget { get; set; }
+    public int DetailFrameBudgetMs { get; set; } = 4;
+    public int InlineDetailBudgetMs { get; set; } = 8;
+    public int ProgressiveFrameBudgetMs { get; set; } = 2;
     public bool PersistentCaching { get; set; } = true;
     public bool ReverseIndexing { get; set; } = true;
     public bool AsyncDetailGeneration { get; set; } = true;
@@ -58,6 +62,7 @@ public sealed class OkusHandbookSystem : ModSystem
         Api = api;
         Current = this;
         LoadConfig();
+        OkusWork.Configure(Config.WorkerBudget);
         api.Event.LeaveWorld += LeaveWorld;
         if (Config.PersistentCaching) TrySetup("static guide cache", () => (Corpus = new(this)).Install());
         if (Config.AsyncFiltering) TrySetup("async search", () => (Filter = new(this)).Install());
@@ -90,6 +95,10 @@ public sealed class OkusHandbookSystem : ModSystem
         }
         Config.BatchSize = Math.Clamp(Config.BatchSize, 1, 8192);
         Config.PageBatchSize = Math.Clamp(Config.PageBatchSize, 64, 4096);
+        Config.WorkerBudget = Math.Clamp(Config.WorkerBudget, 0, 8);
+        Config.DetailFrameBudgetMs = Math.Clamp(Config.DetailFrameBudgetMs, 1, 16);
+        Config.InlineDetailBudgetMs = Math.Clamp(Config.InlineDetailBudgetMs, 2, 32);
+        Config.ProgressiveFrameBudgetMs = Math.Clamp(Config.ProgressiveFrameBudgetMs, 1, 16);
         Config.DetailBatchSize = Math.Clamp(Config.DetailBatchSize, 1, 8192);
         Config.ProgressiveComposeBatchSize = Math.Clamp(Config.ProgressiveComposeBatchSize, 1, 4096);
         Config.MealIngredientDisplayLimit = Math.Clamp(Config.MealIngredientDisplayLimit, 0, 4096);
@@ -127,7 +136,7 @@ public sealed class OkusHandbookSystem : ModSystem
             string report = $"{DetailProfile?.Stats() ?? "detail timings unavailable"}\n" +
                 $"{Detail?.Stats() ?? "detail indexing off"}\n{DetailLoading?.Stats() ?? "staged details off"}\n" +
                 $"{Progressive?.Stats() ?? "progressive compose off"}\n" +
-                $"{Culling?.Stats() ?? "render culling off"}";
+                $"{Culling?.Stats() ?? "render culling off"}\n{OkusWork.Stats()}";
             Api.Logger.Notification($"[Okus Handbook] {report}");
             return TextCommandResult.Success(report);
         }).EndSubCommand();
@@ -153,6 +162,8 @@ public sealed class OkusHandbookSystem : ModSystem
 
     private void LeaveWorld()
     {
+        OkusWork.Reset();
+        OkusTextureDeferral.Clear();
         PageBatch?.LeaveWorld();
         Filter?.LeaveWorld();
         Drops?.Reset();

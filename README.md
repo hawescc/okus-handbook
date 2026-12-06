@@ -44,6 +44,10 @@ Path: `<game data>/ModConfig/okushandbook.json`
   "BatchSize": 512,
   "BatchPageLoading": true,
   "PageBatchSize": 512,
+  "WorkerBudget": 0,
+  "DetailFrameBudgetMs": 4,
+  "InlineDetailBudgetMs": 8,
+  "ProgressiveFrameBudgetMs": 2,
   "PersistentCaching": true,
   "ReverseIndexing": true,
   "AsyncDetailGeneration": true,
@@ -69,6 +73,10 @@ Path: `<game data>/ModConfig/okushandbook.json`
 | `BatchSize` | `512` | Pages processed per cancellation check when batching is enabled. Clamped to 1–8192. |
 | `BatchPageLoading` | `true` | Publishes vanilla item pages before meal and remaining pages while the handbook opens. Disabled automatically when another mod patches `LoadPages_Async`. |
 | `PageBatchSize` | `512` | Pages per main-thread publish batch. Clamped to 64–4096. |
+| `WorkerBudget` | `0` | Concurrent background jobs. `0` derives from processor count (1–4). Search and the requested detail page are not counted. Clamped to 0–8. |
+| `DetailFrameBudgetMs` | `4` | Main-thread budget per detail step frame. Clamped to 1–16. |
+| `InlineDetailBudgetMs` | `8` | Budget for composing an already-ready detail page without a loading frame. Clamped to 2–32. |
+| `ProgressiveFrameBudgetMs` | `2` | Frame budget for experimental progressive rich-text compose. Clamped to 1–16. |
 | `PersistentCaching` | `true` | Enables disk caches for static guide text and the single-player detail index. |
 | `ReverseIndexing` | `true` | Builds reverse indexes for item details and recipe lookups. Enables the Okus detail optimizer. |
 | `AsyncDetailGeneration` | `true` | Builds the detail index and prepares page candidates on a worker. Enables staged detail loading. |

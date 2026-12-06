@@ -103,7 +103,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
 
         long generation = Volatile.Read(ref worldGeneration);
         var state = batch.Replace(__instance);
-        _ = OkusWork.Run(OkusLane.Loading, () => batch.Stage(stacks, create, state, generation));
+        _ = OkusWork.Run(OkusLane.Loading, ct => batch.Stage(stacks, create, state, generation, ct), CancellationToken.None);
         batch.Arm(__instance, state, generation);
         return false;
     }
@@ -147,7 +147,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
         }
     }
 
-    private void Stage(ItemStack[] stacks, Delegate create, LoadState state, long generation)
+    private void Stage(ItemStack[] stacks, Delegate create, LoadState state, long generation, CancellationToken token)
     {
         var published = new HashSet<string>(StringComparer.Ordinal);
         var early = new HashSet<GuiHandbookPage>(ReferenceEqualityComparer.Instance);
@@ -155,10 +155,12 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
         {
             foreach (var group in Partition(stacks))
             {
-                if (!PublishItems(state, group, published, early, generation)) return;
+                token.ThrowIfCancellationRequested();
+                if (!PublishItems(state, group, published, early, generation, token)) return;
                 if (!EnqueuePhase(state)) return;
             }
             if (generation != Volatile.Read(ref worldGeneration)) return;
+            token.ThrowIfCancellationRequested();
 
             var result = create.DynamicInvoke() as List<GuiHandbookPage>;
             if (generation != Volatile.Read(ref worldGeneration)) return;
@@ -170,6 +172,9 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
                 state.Result = result;
                 state.StagingDone = true;
             }
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
@@ -197,11 +202,12 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
     }
 
     private bool PublishItems(LoadState state, List<ItemStack> group, HashSet<string> published,
-        HashSet<GuiHandbookPage> early, long generation)
+        HashSet<GuiHandbookPage> early, long generation, CancellationToken token)
     {
         int size = ChunkSize;
         for (int i = 0; i < group.Count; i += size)
         {
+            token.ThrowIfCancellationRequested();
             int count = Math.Min(size, group.Count - i);
             var chunk = new List<GuiHandbookPage>(count);
             for (int j = 0; j < count; j++)

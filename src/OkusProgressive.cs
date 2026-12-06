@@ -9,7 +9,7 @@ namespace OkusHandbook;
 
 internal sealed class OkusProgressive(OkusHandbookSystem mod)
 {
-    private const double FrameBudgetMs = 2.5;
+    private double FrameBudgetMs => system.Config.ProgressiveFrameBudgetMs;
     private readonly OkusHandbookSystem system = mod;
     private static readonly Type ComposerType = typeof(GuiComposer);
     private static readonly Type RichType = typeof(GuiElementRichtext);

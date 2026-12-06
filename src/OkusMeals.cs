@@ -106,7 +106,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                 var rows = new (CookingRecipeIngredient Key, HashSet<ItemStack?> Set)?[ingredients.Length];
                 Parallel.For(0, ingredients.Length, new ParallelOptions
                 {
-                    MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1)
+                    MaxDegreeOfParallelism = Math.Clamp(OkusWork.BackgroundBudget, 1, 4)
                 }, index =>
                 {
                     var ingredient = ingredients[index];

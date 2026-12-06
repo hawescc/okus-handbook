@@ -1,7 +1,10 @@
+using System.Diagnostics;
+
 namespace OkusHandbook;
 
 internal enum OkusLane
 {
+    Search,
     Interactive,
     Background,
     Loading,
@@ -9,29 +12,105 @@ internal enum OkusLane
 
 internal static class OkusWork
 {
+    private static readonly SemaphoreSlim SearchGate = new(1, 1);
     private static readonly SemaphoreSlim InteractiveGate = new(1, 1);
     private static readonly SemaphoreSlim BackgroundGate = new(1, 1);
     private static readonly SemaphoreSlim LoadingGate = new(1, 1);
+    private static SemaphoreSlim backgroundBudget = new(DefaultBudget, DefaultBudget);
+    private static CancellationTokenSource lifetime = new();
+    private static long queued, started, completed, canceled, waitTicks, runTicks;
 
-    public static Task Run(OkusLane lane, Action work) =>
-        Run(lane, () => { work(); return true; });
+    public static int BackgroundBudget { get; private set; } = DefaultBudget;
+    public static long QueueDepth => Interlocked.Read(ref queued);
 
-    public static async Task<T> Run<T>(OkusLane lane, Func<T> work)
+    private static int DefaultBudget => Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+
+    public static void Configure(int budget)
     {
-        var gate = lane switch
+        BackgroundBudget = budget <= 0 ? DefaultBudget : Math.Clamp(budget, 1, 8);
+        backgroundBudget = new SemaphoreSlim(BackgroundBudget, BackgroundBudget);
+    }
+
+    public static void Reset()
+    {
+        var previous = Interlocked.Exchange(ref lifetime, new CancellationTokenSource());
+        previous.Cancel();
+    }
+
+    public static Task Run(OkusLane lane, Action work) => Run(lane, _ => work(), CancellationToken.None);
+
+    public static Task Run(OkusLane lane, Action<CancellationToken> work, CancellationToken token = default) =>
+        Run(lane, ct => { work(ct); return true; }, token);
+
+    public static Task<T> Run<T>(OkusLane lane, Func<T> work) =>
+        Run(lane, _ => work(), CancellationToken.None);
+
+    public static async Task<T> Run<T>(OkusLane lane, Func<CancellationToken, T> work, CancellationToken token = default)
+    {
+        CancellationTokenSource? linked = null;
+        var lifetimeToken = Volatile.Read(ref lifetime).Token;
+        var ct = lifetimeToken;
+        if (token.CanBeCanceled)
         {
-            OkusLane.Interactive => InteractiveGate,
-            OkusLane.Background => BackgroundGate,
-            _ => LoadingGate,
-        };
-        await gate.WaitAsync().ConfigureAwait(false);
+            linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetimeToken);
+            ct = linked.Token;
+        }
+        ct.ThrowIfCancellationRequested();
+        var gate = Gate(lane);
+        bool gateHeld = false, budgetHeld = false;
+        Interlocked.Increment(ref queued);
+        long waitStart = Stopwatch.GetTimestamp();
         try
         {
-            return await Task.Run(work).ConfigureAwait(false);
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            gateHeld = true;
+            if (lane is OkusLane.Background or OkusLane.Loading)
+            {
+                await backgroundBudget.WaitAsync(ct).ConfigureAwait(false);
+                budgetHeld = true;
+            }
+            Interlocked.Add(ref waitTicks, Stopwatch.GetTimestamp() - waitStart);
+            Interlocked.Increment(ref started);
+            long runStart = Stopwatch.GetTimestamp();
+            try
+            {
+                return await Task.Run(() => work(ct), ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Add(ref runTicks, Stopwatch.GetTimestamp() - runStart);
+                Interlocked.Increment(ref completed);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            Interlocked.Increment(ref canceled);
+            throw;
         }
         finally
         {
-            gate.Release();
+            if (budgetHeld) backgroundBudget.Release();
+            if (gateHeld) gate.Release();
+            linked?.Dispose();
+            Interlocked.Decrement(ref queued);
         }
     }
+
+    public static string Stats()
+    {
+        long starts = Interlocked.Read(ref started);
+        double wait = Interlocked.Read(ref waitTicks) / (double)Stopwatch.Frequency;
+        double run = Interlocked.Read(ref runTicks) / (double)Stopwatch.Frequency;
+        return $"background budget {BackgroundBudget}, queued {QueueDepth}, started {starts}, completed {Interlocked.Read(ref completed)}, " +
+            $"canceled {Interlocked.Read(ref canceled)}, avg wait {(starts == 0 ? 0 : wait / starts):F1} ms, " +
+            $"avg run {(starts == 0 ? 0 : run / starts):F1} ms";
+    }
+
+    private static SemaphoreSlim Gate(OkusLane lane) => lane switch
+    {
+        OkusLane.Search => SearchGate,
+        OkusLane.Interactive => InteractiveGate,
+        OkusLane.Background => BackgroundGate,
+        _ => LoadingGate,
+    };
 }

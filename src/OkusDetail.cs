@@ -330,8 +330,8 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
 
             Stop();
             string? path = mod.Config.CacheDetailData && mod.Config.PersistentCaching && mod.Api.IsSinglePlayer ? cachePath : null;
-            if (mod.Config.AsyncDetailGeneration) _ = OkusWork.Run(OkusLane.Background, () => Calculate(job, path));
-            else Calculate(job, path);
+            if (mod.Config.AsyncDetailGeneration) _ = OkusWork.Run(OkusLane.Background, ct => Calculate(job, path, ct), CancellationToken.None);
+            else Calculate(job, path, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -538,11 +538,12 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             ? Key(stack) : All;
     }
 
-    private void Calculate(Build job, string? path)
+    private void Calculate(Build job, string? path, CancellationToken token)
     {
         var start = Stopwatch.GetTimestamp();
         try
         {
+            token.ThrowIfCancellationRequested();
             if (!Volatile.Read(ref job.Active)) return;
             string? fingerprint = path == null ? null : Convert.ToHexString(SHA256.HashData(
                 JsonSerializer.SerializeToUtf8Bytes(new { Schema = 3, job.Links })));
@@ -559,6 +560,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 catch (Exception ex) { mod.Debug($"detail disk cache read skipped: {ex.Message}"); }
             }
 
+            token.ThrowIfCancellationRequested();
             if (index == null)
             {
                 var sections = job.Links.GroupBy(link => link.Section).ToDictionary(section => section.Key,
@@ -567,6 +569,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 index = new Index(Get(Section.Overview), Get(Section.Harvest), Get(Section.Processing), Get(Section.Storage),
                     Get(Section.Grid), Get(Section.Ingredient), Get(Section.Slideshow));
                 Dictionary<long, int[]> Get(Section section) => sections.GetValueOrDefault(section) ?? [];
+                token.ThrowIfCancellationRequested();
                 if (path != null)
                 {
                     try
@@ -588,6 +591,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                     if (voxel) count++;
                 job.ClayVoxelCounts.Add(original, count);
             }
+            token.ThrowIfCancellationRequested();
             job.Registry?.Index();
             job.BuildMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             if (Volatile.Read(ref job.Active)) Volatile.Write(ref job.Index, index);
@@ -599,6 +603,9 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                     store.Prepare(mod.Api.GetCookingRecipes());
             }
             catch (Exception ex) { mod.Debug($"meal prewarm skipped: {ex.Message}"); }
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {

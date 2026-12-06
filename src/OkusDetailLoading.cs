@@ -92,6 +92,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public IEnumerator<string>? Steps;
         public RichTextComponentBase[]? Result;
         public Task<Bulk>? Bulk;
+        public readonly CancellationTokenSource Cancellation = new();
     }
 
     private sealed class PendingMeal(GuiHandbookMealRecipePage page, GuiDialogHandbook dialog,
@@ -104,15 +105,17 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public readonly ActionConsumable<string> Open = open;
         public Task<RichTextComponentBase[]>? Work;
         public RichTextComponentBase[]? Result;
+        public readonly CancellationTokenSource Cancellation = new();
 
         public void Start()
         {
             if (MealText == null) return;
-            Work = OkusWork.Run(OkusLane.Interactive, () =>
+            Work = OkusWork.Run(OkusLane.Interactive, _ =>
             {
+                using var own = OkusTextureDeferral.Own(this);
                 try { return (RichTextComponentBase[])MealText.Invoke(Page, [Api, Stacks, Open])!; }
                 catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
-            });
+            }, Cancellation.Token);
         }
 
         public void Discard()
@@ -366,7 +369,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
                 ?? Task.FromResult(new OkusDetail.Prepared(request.Stacks));
             if (!request.Candidates.IsCompletedSuccessfully) return InlineResult.Pending;
             var data = request.Candidates.GetAwaiter().GetResult();
-            if (!TryStep(request, data, 8)) return InlineResult.Pending;
+            if (!TryStep(request, data, mod.Config.InlineDetailBudgetMs)) return InlineResult.Pending;
             request.Result = request.Components.ToArray();
             return InlineResult.Done;
         }
@@ -511,7 +514,10 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         var meal = mealPending;
         mealPending = null;
-        meal?.Discard();
+        if (meal == null) return;
+        meal.Cancellation.Cancel();
+        OkusTextureDeferral.Discard(meal);
+        meal.Discard();
     }
 
     private static void DialogChanged(GuiDialogHandbook __instance)
@@ -548,7 +554,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             if (!request.Candidates.IsCompleted) return;
 
             var data = request.Candidates.GetAwaiter().GetResult();
-            if (!TryStep(request, data, 4)) return;
+            if (!TryStep(request, data, mod.Config.DetailFrameBudgetMs)) return;
         }
         catch (Exception ex)
         {
@@ -573,8 +579,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         ActionConsumable<string> open, ItemStack stack, float top, List<ItemStack> containers,
         List<ItemStack> fuels, List<ItemStack> molds, List<ItemStack> anvils, bool haveText)
     {
-        return OkusWork.Run(OkusLane.Interactive, () =>
+        return OkusWork.Run(OkusLane.Interactive, _ =>
         {
+            using var own = OkusTextureDeferral.Own(job);
             var ingredient = new List<RichTextComponentBase>();
             bool afterIngredient = (bool)Ingredient.Invoke(job.Behavior,
                 [api, stacks, open, stack, ingredient, top, containers, fuels, molds, haveText])!;
@@ -582,7 +589,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             bool afterCreated = (bool)Created.Invoke(job.Behavior,
                 [api, stacks, open, stack, created, top, containers, fuels, molds, anvils, afterIngredient])!;
             return new Bulk(Cap(ingredient, api, job), Cap(created, api, job), afterCreated);
-        });
+        }, job.Cancellation.Token);
     }
 
     private List<RichTextComponentBase> Cap(List<RichTextComponentBase> components, ICoreClientAPI api, Pending job)
@@ -697,10 +704,11 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
     public void Cancel()
     {
-        OkusTextureDeferral.Clear();
         var request = pending;
         pending = null;
         if (request == null) return;
+        request.Cancellation.Cancel();
+        OkusTextureDeferral.Discard(request);
         request.Steps?.Dispose();
         foreach (var component in request.Components) component.Dispose();
     }
