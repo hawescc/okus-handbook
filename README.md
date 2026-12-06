@@ -4,20 +4,28 @@ Client-side handbook performance mod for Vintage Story **1.22.7**.
 
 ## What it does
 
-Okus moves expensive handbook work off the client thread while keeping vanilla matching and final rendering in place.
+Okus moves expensive handbook work off the client thread, publishes pages while the handbook loads, and keeps vanilla matching and final rendering in place.
 
 ### Search
 
-- Matches and sorts handbook search results on a worker
-- Reuses the page snapshot between searches; the newest search wins
+- Matches and sorts handbook search results on a worker, separate from detail generation
+- Reuses the page snapshot between searches; the newest search wins and obsolete searches are canceled
 - Batches cancellation checks, configurable with `BatchSize`
 - Caches static guide text across sessions
+
+### Page loading
+
+- Publishes game item pages first, then Toolsmith pages, then the rest while the vanilla page builder continues in the background
+- Publishes one batch per frame on the client thread, then reconciles against the vanilla result so duplicates and grouped pages are removed
+- Falls back to the vanilla loader when another mod patches `LoadPages_Async`
+- Keeps the overview open and shows a local chat message when hover-H targets a page that is not published yet
 
 ### Detail pages
 
 - Builds reverse indexes for drops, harvests, processing, storage, and grid recipe inputs and outputs
 - Resolves definite grid recipe matches and counts clay recipe voxels on a worker; custom matching and page composition stay on the client thread
 - Shows a loading page while candidates are prepared, then builds page sections across frames
+- Builds ready pages inline within a configurable frame budget instead of always paying for a loading frame and a second compose
 - Builds creation recipes and ingredient-for sections on a worker
 - Serializes Cairo text measurement with the client renderer and returns worker text textures to the client thread
 - Defers overview setup on hover-H until the overview is shown
@@ -89,7 +97,7 @@ Path: `<game data>/ModConfig/okushandbook.json`
 | `AsyncDetailSections` | `true` | Builds creation recipes, ingredient recipes, and meal recipe page text on a worker while the loading page is shown. Cairo measurement is serialized with the client renderer; text textures are filled on the client thread before compose. `false` keeps both item sections synchronous and meal recipe pages on the vanilla path. |
 | `DetailSectionLimit` | `200` | Caps each worker-built recipe section before final GUI compose and appends a clickable `+N more entries` link. Each click adds one base-sized chunk. `0` keeps every entry. Clamped to 0–4096. |
 | `ExperimentalProgressiveCompose` | `false` | Composes large detail rich text in client-thread batches across rendered frames and falls back to synchronous composition on error. |
-| `ProgressiveComposeBatchSize` | `64` | Maximum components drawn per frame while progressive compose is active, also limited by a 2.5 ms frame budget. Clamped to 1–4096. |
+| `ProgressiveComposeBatchSize` | `64` | Maximum components drawn per frame while progressive compose is active, also limited by `ProgressiveFrameBudgetMs`. Clamped to 1–4096. |
 | `DetailOptimizer` | `"okus"` | `"okus"` handles detail pages and removes OptiTime's handbook prefix. `"optitime"` lets OptiTime handle detail pages and requires its `HandbookOptimizations` option. |
 | `DebugLogging` | `false` | Adds patch and cache details to the client log. |
 
@@ -104,7 +112,8 @@ All compatibility checks are optional and runtime-only. `modinfo.json` depends o
 - Attribute Rendering Library 3.2.0 is supported through its public handbook and property interfaces, including its `Block.GetDropsForHandbook` postfix and `ItemStack.ItemAttributes` redirection, with variant filtering and live property suppliers preserved
 - OverhaulLib and Toolsmith key-preserving `Equals` prefixes keep the detail index enabled, while definite worker grid matches are disabled so final equality checks stay live
 - Toolsmith's modular-part wet-transition postfix stays live, so affected modular-part sources remain in the live processing scan instead of being treated as static
-- Astro's Handbook Loading Fix empty-search patch is recognized, so its vanilla empty-search optimization and Okus async filtering can coexist
+- Astro's Handbook Loading Fix prefixes `LoadPages_Async`, so it owns page batch loading when installed; Okus leaves batching to Astro and keeps its async search enabled through Astro's `CountMatches` patch. Use one page batcher
+- Handbook Optimizer patches the same handbook methods; Okus treats it as foreign ownership and falls back per feature. The combination is not supported; use one optimizer
 - A Culinary Artillery keeps control of meal generation, so Okus disables its meal recipe cache while ACA is present
 - Built for 1.22.7; 1.23 is untested
 - Indexes refresh on handbook reload, world changes, and recipe collection changes. Use `/debug reloadhandbook` after a mod edits existing registry entries in place
@@ -123,6 +132,12 @@ All compatibility checks are optional and runtime-only. `modinfo.json` depends o
 - Run `.okus modules` to list enabled modules and the config or foreign patch that turned any off
 - Run `.okus reset-stats`, perform searches, then run `.okus` for snapshot, worker, and apply totals plus coalesced requests
 - For A/B testing, set `"AsyncFiltering": false` and repeat the same searches
+
+### Page loading and workers
+
+- Cold and warm startup on a large modpack; `.okus detail` includes queue depth, started/completed jobs, cancellations, and average wait/run time
+- A/B `"WorkerBudget": 0` against a fixed value, and `"BatchPageLoading": true` against `false`
+- Hover-H on an unpublished item during startup should keep the overview open and show the loading message
 
 ### Item detail timing
 
