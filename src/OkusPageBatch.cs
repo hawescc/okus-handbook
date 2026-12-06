@@ -25,7 +25,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
     {
         public readonly long Serial = Interlocked.Increment(ref serial);
         public readonly object Sync = new();
-        public readonly Queue<List<GuiHandbookPage>> Chunks = new();
+        public readonly Queue<Chunk> Chunks = new();
         public List<GuiHandbookPage>? Result;
         public HashSet<GuiHandbookPage>? Early;
         public HashSet<string>? Published;
@@ -156,6 +156,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
             foreach (var group in Partition(stacks))
             {
                 if (!PublishItems(state, group, published, early, generation)) return;
+                if (!EnqueuePhase(state)) return;
             }
             if (generation != Volatile.Read(ref worldGeneration)) return;
 
@@ -217,12 +218,24 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
         return true;
     }
 
+    private sealed record Chunk(List<GuiHandbookPage>? Pages);
+
     private static bool Enqueue(LoadState state, List<GuiHandbookPage> chunk)
     {
         lock (state.Sync)
         {
             if (state.Aborted) return false;
-            state.Chunks.Enqueue(chunk);
+            state.Chunks.Enqueue(new Chunk(chunk));
+            return true;
+        }
+    }
+
+    private static bool EnqueuePhase(LoadState state)
+    {
+        lock (state.Sync)
+        {
+            if (state.Aborted) return false;
+            state.Chunks.Enqueue(new Chunk(null));
             return true;
         }
     }
@@ -251,7 +264,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
             return;
         }
 
-        List<GuiHandbookPage>? chunk;
+        Chunk? chunk;
         bool drained, stagingDone;
         List<GuiHandbookPage>? result;
         HashSet<GuiHandbookPage>? early;
@@ -268,15 +281,19 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
 
         try
         {
-            if (chunk != null)
+            if (chunk is { Pages: { } pages })
             {
-                Publish(dialog, state, generation, chunk);
+                Publish(dialog, state, generation, pages);
                 if (!state.LoadingCleared)
                 {
                     state.LoadingCleared = true;
                     loadingRef(dialog) = false;
                     if (!(drained && stagingDone)) dialog.FilterItems();
                 }
+            }
+            else if (chunk != null && state.LoadingCleared && !(drained && stagingDone))
+            {
+                dialog.FilterItems();
             }
 
             if (drained && stagingDone)
