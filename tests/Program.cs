@@ -100,6 +100,7 @@ static class Program
             VerifyRecipeRegistry(mod);
             VerifySearchOwnership(mod);
             VerifyPageStagingState(mod);
+            VerifyLateDisposal(mod);
             return 0;
         }
         catch (Exception ex)
@@ -719,6 +720,31 @@ static class Program
             throw new Exception("aborted batch still reported staging");
 
         Console.WriteLine("PASS page staging covers queued chunks until finish");
+    }
+
+    static void VerifyLateDisposal(Assembly mod)
+    {
+        Type type = mod.GetType("OkusHandbook.OkusDetailLoading", true)!;
+        MethodInfo later = type.GetMethod("DisposeLater", BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(typeof(int));
+        int value = 0, calls = 0;
+        Action<Action> dispatch = action => action();
+        Action<int> dispose = v => { value = v; Interlocked.Increment(ref calls); };
+
+        var pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        later.Invoke(null, [pending.Task, dispatch, dispose]);
+        if (calls != 0) throw new Exception("late disposal ran before the task completed");
+        pending.SetResult(7);
+        if (!SpinWait.SpinUntil(() => Volatile.Read(ref calls) == 1, 2000))
+            throw new Exception("late successful result was not disposed");
+        if (value != 7) throw new Exception("late disposal used the wrong result");
+
+        calls = 0;
+        later.Invoke(null, [Task.FromResult(9), dispatch, dispose]);
+        if (calls != 1 || value != 9)
+            throw new Exception("already-completed result was not disposed once");
+
+        Console.WriteLine("PASS late disposal handles completions at any point");
     }
 
     static void VerifyRecipeRegistry(Assembly assembly)

@@ -131,20 +131,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             if (Result is { } result) Dispose(result);
             Result = null;
             if (consumed) return;
-            var work = Work;
-            if (work == null) return;
-            if (work.IsCompletedSuccessfully)
-            {
-                Dispose(work.Result);
-                return;
-            }
-            if (work.IsCompleted) return;
-            _ = work.ContinueWith(t =>
-            {
-                if (!t.IsCompletedSuccessfully) return;
-                var late = t.Result;
-                Api.Event.EnqueueMainThreadTask(() => Dispose(late), "okushandbook-discard");
-            }, TaskScheduler.Default);
+            if (Work == null) return;
+            DisposeLater(Work, action => Api.Event.EnqueueMainThreadTask(action, "okushandbook-discard"), Dispose);
         }
     }
 
@@ -774,17 +762,22 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         if (request.BulkConsumed) return;
         var bulk = request.Bulk;
         if (bulk == null) return;
-        if (bulk.IsCompletedSuccessfully)
+        DisposeLater(bulk, action => mod.Api.Event.EnqueueMainThreadTask(action, "okushandbook-discard"), Dispose);
+    }
+
+    private static void DisposeLater<T>(Task<T>? task, Action<Action> dispatch, Action<T> dispose)
+    {
+        if (task == null) return;
+        if (task.IsCompletedSuccessfully)
         {
-            Dispose(bulk.Result);
+            dispose(task.Result);
             return;
         }
-        if (bulk.IsCompleted) return;
-        _ = bulk.ContinueWith(t =>
+        _ = task.ContinueWith(t =>
         {
             if (!t.IsCompletedSuccessfully) return;
             var late = t.Result;
-            mod.Api.Event.EnqueueMainThreadTask(() => Dispose(late), "okushandbook-discard");
+            dispatch(() => dispose(late));
         }, TaskScheduler.Default);
     }
 
