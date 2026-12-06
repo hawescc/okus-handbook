@@ -11,6 +11,8 @@ public sealed class OkusHandbookConfig
     public bool AsyncFiltering { get; set; } = true;
     public bool BatchFiltering { get; set; } = true;
     public int BatchSize { get; set; } = 512;
+    public bool BatchPageLoading { get; set; } = true;
+    public int PageBatchSize { get; set; } = 512;
     public bool PersistentCaching { get; set; } = true;
     public bool ReverseIndexing { get; set; } = true;
     public bool AsyncDetailGeneration { get; set; } = true;
@@ -38,6 +40,7 @@ public sealed class OkusHandbookSystem : ModSystem
     internal ICoreClientAPI Api { get; private set; } = null!;
     internal OkusHandbookConfig Config { get; private set; } = new();
     internal OkusFilter? Filter { get; private set; }
+    internal OkusPageBatch? PageBatch { get; private set; }
     internal OkusCorpus? Corpus { get; private set; }
     internal OkusDrops? Drops { get; private set; }
     internal OkusDetail? Detail { get; private set; }
@@ -58,6 +61,7 @@ public sealed class OkusHandbookSystem : ModSystem
         api.Event.LeaveWorld += LeaveWorld;
         if (Config.PersistentCaching) TrySetup("static guide cache", () => (Corpus = new(this)).Install());
         if (Config.AsyncFiltering) TrySetup("async search", () => (Filter = new(this)).Install());
+        TrySetup("batch page loading", () => (PageBatch = new(this)).Install());
         if (Config.ReverseIndexing) TrySetup("reverse lookups", () => (Drops = new(this)).Install());
         TrySetup("detail timings", () => (DetailProfile = new(this)).Install());
         if (Config.ReverseIndexing && Config.DetailOptimizer == "okus")
@@ -85,6 +89,7 @@ public sealed class OkusHandbookSystem : ModSystem
             Warn("could not read or write the config; using defaults", ex);
         }
         Config.BatchSize = Math.Clamp(Config.BatchSize, 1, 8192);
+        Config.PageBatchSize = Math.Clamp(Config.PageBatchSize, 64, 4096);
         Config.DetailBatchSize = Math.Clamp(Config.DetailBatchSize, 1, 8192);
         Config.ProgressiveComposeBatchSize = Math.Clamp(Config.ProgressiveComposeBatchSize, 1, 4096);
         Config.MealIngredientDisplayLimit = Math.Clamp(Config.MealIngredientDisplayLimit, 0, 4096);
@@ -148,6 +153,7 @@ public sealed class OkusHandbookSystem : ModSystem
 
     private void LeaveWorld()
     {
+        PageBatch?.LeaveWorld();
         Filter?.LeaveWorld();
         Drops?.Reset();
         DetailLoading?.LeaveWorld();
@@ -201,6 +207,7 @@ public sealed class OkusHandbookSystem : ModSystem
     {
         var lines = new List<string> { "Okus modules:" };
         Add("async search", Config.AsyncFiltering ? null : "AsyncFiltering=false", "async search", () => Filter?.Status());
+        Add("batch page loading", Config.BatchPageLoading ? null : "BatchPageLoading=false", "batch page loading", () => PageBatch?.Status());
         Add("static guide cache", Config.PersistentCaching ? null : "PersistentCaching=false", "static guide cache", () => Corpus == null ? null : "on");
         Add("reverse lookups", Config.ReverseIndexing ? null : "ReverseIndexing=false", "reverse lookups", DropsStatus);
         Add("detail index", DetailOff(), "detail indexes", () => Detail?.Status());

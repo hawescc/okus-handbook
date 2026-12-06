@@ -42,6 +42,8 @@ Path: `<game data>/ModConfig/okushandbook.json`
   "AsyncFiltering": true,
   "BatchFiltering": true,
   "BatchSize": 512,
+  "BatchPageLoading": true,
+  "PageBatchSize": 512,
   "PersistentCaching": true,
   "ReverseIndexing": true,
   "AsyncDetailGeneration": true,
@@ -65,6 +67,8 @@ Path: `<game data>/ModConfig/okushandbook.json`
 | `AsyncFiltering` | `true` | Runs search matching and sorting on a worker. `false` uses the vanilla synchronous path. |
 | `BatchFiltering` | `true` | Enables cancellation checks during search batches. |
 | `BatchSize` | `512` | Pages processed per cancellation check when batching is enabled. Clamped to 1–8192. |
+| `BatchPageLoading` | `true` | Publishes vanilla item pages before meal and remaining pages while the handbook opens. Disabled automatically when another mod patches `LoadPages_Async`. |
+| `PageBatchSize` | `512` | Pages per main-thread publish batch. Clamped to 64–4096. |
 | `PersistentCaching` | `true` | Enables disk caches for static guide text and the single-player detail index. |
 | `ReverseIndexing` | `true` | Builds reverse indexes for item details and recipe lookups. Enables the Okus detail optimizer. |
 | `AsyncDetailGeneration` | `true` | Builds the detail index and prepares page candidates on a worker. Enables staged detail loading. |

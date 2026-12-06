@@ -76,6 +76,8 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
             __instance.FilterItems();
     }
 
+    internal void Refresh(GuiDialogHandbook dialog) => Invalidate(dialog, disposing: false);
+
     private void Invalidate(GuiDialogHandbook dialog, bool disposing)
     {
         if (!states.TryGetValue(dialog, out var state)) return;
