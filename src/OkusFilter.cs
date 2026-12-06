@@ -85,8 +85,6 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         if (!states.TryGetValue(dialog, out var state)) return;
         Interlocked.Increment(ref state.Generation);
         state.Pending = false;
-        state.Running = false;
-        state.RunningGeneration = 0;
         state.Source = null;
         state.Disposed |= disposing;
         state.Work?.Cancel();
@@ -299,7 +297,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         state.Work?.Dispose();
         state.Work = new CancellationTokenSource();
         var token = state.Work.Token;
-        _ = OkusWork.Run(OkusLane.Search, _ =>
+        var task = OkusWork.Run(OkusLane.Search, _ =>
         {
             Exception? error = null;
             long workStarted = Stopwatch.GetTimestamp();
@@ -311,6 +309,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
             }
             catch (OperationCanceledException)
             {
+                DispatchAbandon(dialog, state, generation, epoch, null);
                 return;
             }
             catch (Exception ex)
@@ -318,7 +317,11 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
                 error = ex;
             }
             long elapsed = Stopwatch.GetTimestamp() - workStarted;
-            if (token.IsCancellationRequested || epoch != Volatile.Read(ref worldEpoch)) return;
+            if (token.IsCancellationRequested || epoch != Volatile.Read(ref worldEpoch))
+            {
+                DispatchAbandon(dialog, state, generation, epoch, null);
+                return;
+            }
             try
             {
                 mod.Api.Event.EnqueueMainThreadTask(() => Complete(dialog, state, generation, epoch, rawSearch, category, elapsed, error), "okushandbook-filter");
@@ -329,6 +332,11 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
                 Volatile.Write(ref dispatchFailed, 1);
             }
         }, token);
+        _ = task.ContinueWith(t =>
+        {
+            if (!t.IsCanceled && !t.IsFaulted) return;
+            DispatchAbandon(dialog, state, generation, epoch, t.Exception?.GetBaseException());
+        }, TaskScheduler.Default);
     }
 
     private void Snapshot(GuiDialogHandbook dialog, string? category, State state)
@@ -418,6 +426,31 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         if (cmp != 0) return cmp;
         cmp = a.Length - b.Length;
         return cmp != 0 ? cmp : b.Text - a.Text;
+    }
+
+    private void DispatchAbandon(GuiDialogHandbook dialog, State state, long generation, int epoch, Exception? error)
+    {
+        try
+        {
+            mod.Api.Event.EnqueueMainThreadTask(() => Abandon(dialog, state, generation, epoch, error), "okushandbook-filter-abandon");
+        }
+        catch (Exception ex)
+        {
+            Interlocked.Exchange(ref state.DispatchError, ex);
+            Volatile.Write(ref dispatchFailed, 1);
+        }
+    }
+
+    private void Abandon(GuiDialogHandbook dialog, State state, long generation, int epoch, Exception? error)
+    {
+        if (state.RunningGeneration != generation) return;
+        state.Running = false;
+        state.RunningGeneration = 0;
+        bool pending = state.Pending;
+        state.Pending = false;
+        if (state.Disposed || epoch != Volatile.Read(ref worldEpoch) || OkusHandbookSystem.Current != mod) return;
+        if (error != null) Disable(state, error);
+        if (pending) dialog.FilterItems();
     }
 
     private void Complete(GuiDialogHandbook dialog, State state, long generation, int epoch, string? search, string? category, long elapsed, Exception? error)
