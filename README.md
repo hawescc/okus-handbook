@@ -158,7 +158,3 @@ If a section still blocks, first confirm `Detail index: ready` and check for the
 ## License
 
 GPL-3.0. See [LICENSE](LICENSE).
-
-Releases 1.0.1 and earlier were published under the MIT license. 1.0.2 and later are GPL-3.0.
-
-Source: <https://github.com/hawescc/okus-handbook>.
