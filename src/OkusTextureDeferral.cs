@@ -4,9 +4,6 @@ using Vintagestory.API.Client;
 
 namespace OkusHandbook;
 
-// Worker-built sections can trigger small text-texture uploads (for example
-// trait labels on grid-recipe slideshows). Return a placeholder there and fill
-// the real texture on the client thread before the components are shown.
 internal static class OkusTextureDeferral
 {
     private sealed record Deferred(TextTextureUtil Util, MethodInfo Method, object?[] Args, LoadedTexture Placeholder);
@@ -38,8 +35,6 @@ internal static class OkusTextureDeferral
                 deferred.Placeholder.TextureId = real.TextureId;
                 deferred.Placeholder.Width = real.Width;
                 deferred.Placeholder.Height = real.Height;
-                // ownership moved to the placeholder; keep the temporary from
-                // deleting the GL texture when it is finalized
                 real.TextureId = 0;
             }
             catch (Exception ex)

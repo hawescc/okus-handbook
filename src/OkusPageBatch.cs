@@ -233,8 +233,6 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
         && states.TryGetValue(dialog, out var current)
         && ReferenceEquals(current, state);
 
-    // One tick publishes one chunk. Enqueuing every chunk at once would run them
-    // all in a single main-thread drain and stall the frame.
     private void Pump(GuiDialogHandbook dialog, LoadState state, long generation)
     {
         if (!IsCurrent(dialog, state, generation))
@@ -381,8 +379,6 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
 
         state.Finished = true;
         loadingRef(dialog) = false;
-        // Reconciliation can replace pages without changing the count; drop the
-        // filter's cached source so removed pages cannot linger in search.
         mod.Filter?.Refresh(dialog);
         dialog.FilterItems();
     }
@@ -400,7 +396,6 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
                 }
                 catch
                 {
-                    // A page with unreadable identity cannot be reconciled by code.
                 }
             }
             if (StacksOf(page) is not { } stacks) continue;

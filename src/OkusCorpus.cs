@@ -107,7 +107,6 @@ internal sealed class OkusCorpus(OkusHandbookSystem mod)
 
     private static Dictionary<string, Guide> Build(string[] files, string english, string translated)
     {
-        // Read shipped files, not the live asset manager: server assets and modified pages must never reach disk.
         JsonObject fallback = JsonObject.FromJson(File.ReadAllText(english));
         JsonObject primary = translated == english || !File.Exists(translated) ? fallback : JsonObject.FromJson(File.ReadAllText(translated));
         Dictionary<string, Guide> result = new(StringComparer.Ordinal);

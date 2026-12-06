@@ -357,9 +357,6 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
     private enum InlineResult { Done, Pending, Failed }
 
-    // Pages whose index and sections are already ready should not pay for a
-    // loading frame and a second ReloadPage compose. Build them inline under a
-    // small frame budget; slower pages keep the existing staged path.
     private InlineResult TryCompleteNow(Pending request)
     {
         try
@@ -380,8 +377,6 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
     }
 
-    // Shared stepping path: one step at a time, stop as soon as the bulk recipe
-    // work is still running instead of spinning on a yield that cannot complete.
     private bool TryStep(Pending request, OkusDetail.Prepared data, double budgetMs)
     {
         request.Steps ??= Generate(request, data.Overview).GetEnumerator();

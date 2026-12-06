@@ -7,8 +7,6 @@ using Vintagestory.GameContent;
 
 namespace OkusHandbook;
 
-// Experimental: keeps the final detail composer on the client thread, but draws
-// its large rich-text element in small component batches across rendered frames.
 internal sealed class OkusProgressive(OkusHandbookSystem mod)
 {
     private const double FrameBudgetMs = 2.5;

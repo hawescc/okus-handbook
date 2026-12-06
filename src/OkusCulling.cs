@@ -3,8 +3,6 @@ using Vintagestory.GameContent;
 
 namespace OkusHandbook;
 
-// Rich-text components render every entry, including entries scrolled far out of
-// view. Skip the per-frame icon/tooltip pass for components outside the frame.
 internal sealed class OkusCulling(OkusHandbookSystem mod)
 {
     private const double Margin = 96;

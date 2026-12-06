@@ -8,9 +8,6 @@ using Vintagestory.GameContent;
 
 namespace OkusHandbook;
 
-// The handbook asks every displayed cooking recipe for a random meal. Without a
-// prepared valid-stack table that means scanning every handbook stack for every
-// ingredient, which is the main-thread spike when a food item is opened.
 internal sealed class OkusMeals(OkusHandbookSystem mod)
 {
     private readonly OkusHandbookSystem mod = mod;
@@ -38,7 +35,6 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         public void Hit() => Interlocked.Increment(ref hits);
         public void Miss() => Interlocked.Increment(ref misses);
 
-        // Called on the client thread; must never block.
         public Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? TryGet(CookingRecipe recipe)
         {
             if (!OkusDetail.MealCacheAllowed) return null;
@@ -46,8 +42,6 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
             return Game(recipe);
         }
 
-        // Called on a worker; builds and publishes the table for both this store
-        // and the game's own ObjectCache key.
         public void Prepare(IEnumerable<CookingRecipe> recipes)
         {
             if (!OkusDetail.MealCacheAllowed)
@@ -164,9 +158,6 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                     if (row is not { } value) return null;
                     map.Add(value.Key, value.Set);
                 }
-                // the vanilla page loader uses the same key; publishing here lets
-                // its background prewarm skip an identical scan. Never publish when
-                // another mod owns GenerateRandomMeal, including a late patch.
                 if (!OkusDetail.MealCacheAllowed || Volatile.Read(ref disabled) != 0) return map;
                 string key = "valstacksbying-" + recipe.Code;
                 var result = mod.Detail?.Meals.Current == this

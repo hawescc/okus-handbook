@@ -543,7 +543,6 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         var start = Stopwatch.GetTimestamp();
         try
         {
-            // the worker only reads numeric links
             if (!Volatile.Read(ref job.Active)) return;
             string? fingerprint = path == null ? null : Convert.ToHexString(SHA256.HashData(
                 JsonSerializer.SerializeToUtf8Bytes(new { Schema = 3, job.Links })));
@@ -615,7 +614,6 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
 
     private static bool Valid(Index? index, Build job)
     {
-        // check cached links before using them to skip candidates
         if (index == null) return false;
         int count = 0;
         foreach (Section section in Enum.GetValues<Section>())
@@ -901,7 +899,6 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     internal bool WaitForIndex(ItemStack[] stacks)
     {
         if (Ready(stacks) != null || failed || unavailable != null || !ReferenceEquals(Snapshot(mod.Api), stacks)) return false;
-        // the handbook can render while world ticks are paused
         if (listener != 0 && Stopwatch.GetElapsedTime(lastCapture).TotalMilliseconds >= 16)
             Capture(forceBatch: true);
         return listener != 0 || build is { CalculationFailed: false } job && Volatile.Read(ref job.Index) == null;
@@ -1211,7 +1208,6 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         if (append < check + 4 || !code[append - 2].IsLdloc() || !code[append - 1].IsLdloc() ||
             code[append + 1].operand is not Label loop ||
             !code.Any(instruction => instruction.labels.Contains(next) && instruction.labels.Contains(loop))) return null;
-        // the worker match jumps to the vanilla add path inside the same loop
         var match = generator.DefineLabel();
         code[append - 2].labels.Add(match);
         var local = new CodeInstruction(code[check - 1].opcode, code[check - 1].operand);

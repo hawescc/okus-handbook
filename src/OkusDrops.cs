@@ -170,7 +170,6 @@ internal sealed class OkusDrops(OkusHandbookSystem mod)
         if (owner == null || owner.dropsFailed) return true;
         try
         {
-            // Overrides, behavior-based eligibility and resolvable drops can be player/world-dependent.
             if (__instance.GetType() != typeof(Block) || !ReferenceEquals(forPlayer, owner.player)
                 || !ReferenceEquals(handbookStack.Block, __instance) || __instance.BlockBehaviors.Length != 0
                 || __instance.CollectibleBehaviors.Length != 0 || __instance.Drops is not { Length: > 0 } source) return true;

@@ -5,9 +5,6 @@ using Vintagestory.GameContent;
 
 namespace OkusHandbook;
 
-// Cap the ingredient icon list on meal recipe pages. The nutrition facts are
-// computed before addIngredientLists from the full stacks, so only display is
-// shortened here. The hidden count is clickable and raises this page's cap.
 internal sealed class OkusMealPage(OkusHandbookSystem mod)
 {
     private static readonly Type[] Args = [typeof(List<RichTextComponentBase>), typeof(ICoreClientAPI),

@@ -308,7 +308,6 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
             }
             catch (Exception ex)
             {
-                // A failed dispatcher cannot run vanilla off-thread. The next GUI frame recovers on main.
                 Interlocked.Exchange(ref state.DispatchError, ex);
                 Volatile.Write(ref dispatchFailed, 1);
             }
@@ -366,7 +365,6 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
     {
         output.Clear();
         if (cancelled?.Invoke() == true) return;
-        // Both vanilla regexes match the empty pattern for an empty query; vanilla does not sort it.
         var regex = baseline || search.Length != 0 ? GuiDialog.RegexFromSearchText(search, false) : null;
         var strict = regex == null ? null : GuiDialog.RegexFromSearchText(search, true);
         for (int i = 0; i < input.Count;)
