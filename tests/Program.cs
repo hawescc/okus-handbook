@@ -407,7 +407,6 @@ static class Program
 
                 var loadingType = mod.GetType("OkusHandbook.OkusDetailLoading", true)!;
                 var loading = Activator.CreateInstance(loadingType, [new OkusHandbook.OkusHandbookSystem()])!;
-                // remove the test owner so the compatibility check sees only the mod's own patches
                 harmony.UnpatchAll("okushandbook-detail-test");
                 if (Environment.GetEnvironmentVariable("OKUS_TEST_ARL") is { } arlPath)
                     VerifyArlDetail(arlPath, type, dependencies);
