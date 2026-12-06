@@ -1,27 +1,64 @@
 using System.Collections.Concurrent;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Vintagestory.API.Client;
 
 namespace OkusHandbook;
 
 internal static class OkusTextureDeferral
 {
-    private sealed record Deferred(TextTextureUtil Util, MethodInfo Method, object?[] Args, LoadedTexture Placeholder);
-    private static readonly object NoOwner = new();
-    private static readonly AsyncLocal<object?> CurrentOwner = new();
-    private static readonly ConcurrentDictionary<object, ConcurrentQueue<Deferred>> Pending = new();
-    private static ConditionalWeakTable<object, object> Abandoned = new();
-    private static readonly object Marker = new();
+    internal sealed class Owner
+    {
+        private readonly object sync = new();
+        private readonly List<Deferred> pending = [];
+        private bool closed;
 
-    internal static IDisposable Own(object owner)
+        internal Owner() => Owners[this] = 0;
+
+        internal bool Enqueue(Deferred deferred)
+        {
+            lock (sync)
+            {
+                if (closed) return false;
+                pending.Add(deferred);
+                return true;
+            }
+        }
+
+        internal List<Deferred> Take()
+        {
+            lock (sync)
+            {
+                var list = pending.ToList();
+                pending.Clear();
+                return list;
+            }
+        }
+
+        internal List<Deferred> Seal()
+        {
+            lock (sync)
+            {
+                closed = true;
+                var list = pending.ToList();
+                pending.Clear();
+                return list;
+            }
+        }
+    }
+
+    internal sealed record Deferred(TextTextureUtil Util, MethodInfo Method, object?[] Args, LoadedTexture Placeholder);
+
+    private static readonly ConcurrentDictionary<Owner, byte> Owners = new();
+    private static readonly AsyncLocal<Owner?> CurrentOwner = new();
+
+    internal static IDisposable Own(Owner owner)
     {
         var previous = CurrentOwner.Value;
         CurrentOwner.Value = owner;
         return new Scope(previous);
     }
 
-    private sealed class Scope(object? previous) : IDisposable
+    private sealed class Scope(Owner? previous) : IDisposable
     {
         public void Dispose() => CurrentOwner.Value = previous;
     }
@@ -31,55 +68,47 @@ internal static class OkusTextureDeferral
     {
         var system = OkusHandbookSystem.Current;
         if (system == null || system.OnMainThread) return true;
+        var owner = CurrentOwner.Value;
+        if (owner == null) return true;
         __result = new LoadedTexture(system.Api);
-        var owner = CurrentOwner.Value ?? NoOwner;
-        if (Abandoned.TryGetValue(owner, out _))
+        if (!owner.Enqueue(new Deferred(__instance, (MethodInfo)__originalMethod, (object?[])__args.Clone(), __result)))
         {
             __result.Dispose();
             return false;
         }
-        Pending.GetOrAdd(owner, _ => new ConcurrentQueue<Deferred>()).Enqueue(new Deferred(
-            __instance, (MethodInfo)__originalMethod, (object?[])__args.Clone(), __result));
         return false;
     }
 
-    public static void Discard(object owner)
+    public static void Discard(Owner owner)
     {
-        Abandoned.Remove(owner);
-        Abandoned.Add(owner, Marker);
-        if (!Pending.TryRemove(owner, out var queue)) return;
-        while (queue.TryDequeue(out var deferred)) deferred.Placeholder.Dispose();
+        Owners.TryRemove(owner, out _);
+        foreach (var deferred in owner.Seal()) deferred.Placeholder.Dispose();
     }
 
     public static void Clear()
     {
-        Abandoned = new();
-        foreach (var key in Pending.Keys)
-            if (Pending.TryRemove(key, out var queue))
-                while (queue.TryDequeue(out var deferred)) deferred.Placeholder.Dispose();
+        foreach (var owner in Owners.Keys)
+            if (Owners.TryRemove(owner, out _))
+                foreach (var deferred in owner.Seal()) deferred.Placeholder.Dispose();
     }
 
-    public static void Flush()
+    public static void Flush(Owner owner)
     {
         if (OkusHandbookSystem.Current?.OnMainThread != true) return;
-        foreach (var pair in Pending)
+        foreach (var deferred in owner.Take())
         {
-            while (pair.Value.TryDequeue(out var deferred))
+            try
             {
-                try
-                {
-                    var real = (LoadedTexture)deferred.Method.Invoke(deferred.Util, deferred.Args)!;
-                    deferred.Placeholder.TextureId = real.TextureId;
-                    deferred.Placeholder.Width = real.Width;
-                    deferred.Placeholder.Height = real.Height;
-                    real.TextureId = 0;
-                }
-                catch (Exception ex)
-                {
-                    OkusHandbookSystem.Current?.Warn("deferred text texture failed; leaving it empty", ex);
-                }
+                var real = (LoadedTexture)deferred.Method.Invoke(deferred.Util, deferred.Args)!;
+                deferred.Placeholder.TextureId = real.TextureId;
+                deferred.Placeholder.Width = real.Width;
+                deferred.Placeholder.Height = real.Height;
+                real.TextureId = 0;
             }
-            if (pair.Value.IsEmpty) Pending.TryRemove(pair.Key, out _);
+            catch (Exception ex)
+            {
+                OkusHandbookSystem.Current?.Warn("deferred text texture failed; leaving it empty", ex);
+            }
         }
     }
 }

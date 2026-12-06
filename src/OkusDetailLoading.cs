@@ -93,6 +93,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public RichTextComponentBase[]? Result;
         public Task<Bulk>? Bulk;
         public readonly CancellationTokenSource Cancellation = new();
+        public readonly OkusTextureDeferral.Owner Textures = new();
+        public bool BulkConsumed;
     }
 
     private sealed class PendingMeal(GuiHandbookMealRecipePage page, GuiDialogHandbook dialog,
@@ -106,13 +108,14 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public Task<RichTextComponentBase[]>? Work;
         public RichTextComponentBase[]? Result;
         public readonly CancellationTokenSource Cancellation = new();
+        public readonly OkusTextureDeferral.Owner Textures = new();
 
         public void Start()
         {
             if (MealText == null) return;
             Work = OkusWork.Run(OkusLane.Interactive, _ =>
             {
-                using var own = OkusTextureDeferral.Own(this);
+                using var own = OkusTextureDeferral.Own(Textures);
                 try { return (RichTextComponentBase[])MealText.Invoke(Page, [Api, Stacks, Open])!; }
                 catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
             }, Cancellation.Token);
@@ -120,8 +123,24 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
         public void Discard()
         {
+            bool consumed = Result != null;
             if (Result is { } result) Dispose(result);
             Result = null;
+            if (consumed) return;
+            var work = Work;
+            if (work == null) return;
+            if (work.IsCompletedSuccessfully)
+            {
+                Dispose(work.Result);
+                return;
+            }
+            if (work.IsCompleted) return;
+            _ = work.ContinueWith(t =>
+            {
+                if (!t.IsCompletedSuccessfully) return;
+                var late = t.Result;
+                Api.Event.EnqueueMainThreadTask(() => Dispose(late), "okushandbook-discard");
+            }, TaskScheduler.Default);
         }
     }
 
@@ -343,6 +362,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             var done = owner.pending;
             owner.pending = null;
             done.Steps?.Dispose();
+            OkusTextureDeferral.Discard(done.Textures);
             done.Components.Clear();
             owner.completed++;
             owner.MarkScrollReady(page);
@@ -411,7 +431,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             {
                 try
                 {
-                    OkusTextureDeferral.Flush();
+                    OkusTextureDeferral.Flush(pending.Textures);
+                    OkusTextureDeferral.Discard(pending.Textures);
                     Vintagestory.API.Client.GuiComposerHelpers.AddRichtext(detailViewGui, result, textBounds, "richtext");
                     owner.MarkScrollReady(__instance);
                     owner.mealPending = null;
@@ -491,7 +512,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
         try
         {
-            OkusTextureDeferral.Flush();
+            OkusTextureDeferral.Flush(meal.Textures);
             meal.Dialog.ReloadPage();
         }
         catch (Exception ex)
@@ -516,7 +537,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         mealPending = null;
         if (meal == null) return;
         meal.Cancellation.Cancel();
-        OkusTextureDeferral.Discard(meal);
+        OkusTextureDeferral.Discard(meal.Textures);
         meal.Discard();
     }
 
@@ -581,7 +602,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         return OkusWork.Run(OkusLane.Interactive, _ =>
         {
-            using var own = OkusTextureDeferral.Own(job);
+            using var own = OkusTextureDeferral.Own(job.Textures);
             var ingredient = new List<RichTextComponentBase>();
             bool afterIngredient = (bool)Ingredient.Invoke(job.Behavior,
                 [api, stacks, open, stack, ingredient, top, containers, fuels, molds, haveText])!;
@@ -676,9 +697,10 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             job.Bulk ??= StartBulk(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
             while (!job.Bulk.IsCompleted) yield return "ingredient recipes";
             var bulk = job.Bulk.GetAwaiter().GetResult();
-            OkusTextureDeferral.Flush();
+            OkusTextureDeferral.Flush(job.Textures);
             components.AddRange(bulk.Ingredient);
             components.AddRange(bulk.Created);
+            job.BulkConsumed = true;
             haveText = bulk.HaveText;
             yield return "creation recipes";
         }
@@ -708,9 +730,35 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         pending = null;
         if (request == null) return;
         request.Cancellation.Cancel();
-        OkusTextureDeferral.Discard(request);
+        OkusTextureDeferral.Discard(request.Textures);
+        DisposeLateBulk(request);
         request.Steps?.Dispose();
         foreach (var component in request.Components) component.Dispose();
+    }
+
+    private void DisposeLateBulk(Pending request)
+    {
+        if (request.BulkConsumed) return;
+        var bulk = request.Bulk;
+        if (bulk == null) return;
+        if (bulk.IsCompletedSuccessfully)
+        {
+            Dispose(bulk.Result);
+            return;
+        }
+        if (bulk.IsCompleted) return;
+        _ = bulk.ContinueWith(t =>
+        {
+            if (!t.IsCompletedSuccessfully) return;
+            var late = t.Result;
+            mod.Api.Event.EnqueueMainThreadTask(() => Dispose(late), "okushandbook-discard");
+        }, TaskScheduler.Default);
+    }
+
+    private static void Dispose(Bulk bulk)
+    {
+        foreach (var component in bulk.Ingredient) component.Dispose();
+        foreach (var component in bulk.Created) component.Dispose();
     }
 
     public void ResetStats()
