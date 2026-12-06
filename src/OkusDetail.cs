@@ -600,7 +600,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 if (mod.Config.MealRecipeCache && MealCacheAllowed && CookingMatch != null &&
                     !OkusHandbookSystem.HasForeignPatches(CookingMatch) &&
                     Meals.Current is { } store && ReferenceEquals(store.Stacks, job.Stacks))
-                    store.Prepare(mod.Api.GetCookingRecipes());
+                    store.Prepare(mod.Api.GetCookingRecipes(), token);
             }
             catch (Exception ex) { mod.Debug($"meal prewarm skipped: {ex.Message}"); }
         }
@@ -911,7 +911,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         return listener != 0 || build is { CalculationFailed: false } job && Volatile.Read(ref job.Index) == null;
     }
 
-    internal Task<Prepared> PrepareDetail(ItemStack[] stacks, ItemStack target)
+    internal Task<Prepared> PrepareDetail(ItemStack[] stacks, ItemStack target, CancellationToken token = default)
     {
         var job = Ready(stacks);
         if (job?.Index is not { } index) return Task.FromResult(new Prepared(stacks));
@@ -923,22 +923,25 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             && !OkusHandbookSystem.HasForeignPatches(TreeSubset);
         bool defaultEquality = Uses(job, target.Collectible, EqualsStack);
         long itemClass = ClassKey(target.Class);
-        return OkusWork.Run(OkusLane.Interactive, () =>
+        return OkusWork.Run(OkusLane.Interactive, ct =>
         {
+            ct.ThrowIfCancellationRequested();
             var registry = job.Registry?.Resolve(key, itemClass, defaultEquality);
+            ct.ThrowIfCancellationRequested();
             if (registry != null && mod.Config.MealRecipeCache && MealCacheAllowed && Meals.Current is { } store &&
                 CookingMatch != null && !OkusHandbookSystem.HasForeignPatches(CookingMatch))
             {
                 var live = mod.Api.GetCookingRecipes();
-                store.Prepare(registry.Cooking.Select(live, true).Concat(registry.Cooking.Select(live, false)));
+                store.Prepare(registry.Cooking.Select(live, true).Concat(registry.Cooking.Select(live, false)), ct);
             }
+            ct.ThrowIfCancellationRequested();
             return new Prepared(StackCandidates(job, index, Section.Overview, key), index, key,
                 StackCandidates(job, index, Section.Harvest, key),
                 job.AllProcessing ? stacks : StackCandidates(job, index, Section.Processing, key),
                 StackCandidates(job, index, Section.Storage, All),
                 resolveGrid ? OkusGridMatch.Resolve(job.GridFacts, GridPositions(index, key, GroupedRecipes.Key(group)), targetFacts) : null,
                 Positions(index.Ingredient, key).ToArray(), targetFacts, job.ClayVoxelCounts, registry);
-        });
+        }, token);
     }
 
     internal bool RunStep(Prepared data, IEnumerator<string> steps)

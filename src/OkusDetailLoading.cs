@@ -418,7 +418,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         try
         {
             if (mod.Detail?.WaitForIndex(request.Stacks) == true) return InlineResult.Pending;
-            request.Candidates ??= mod.Detail?.PrepareDetail(request.Stacks, request.Target)
+            request.Candidates ??= mod.Detail?.PrepareDetail(request.Stacks, request.Target, request.Cancellation.Token)
                 ?? Task.FromResult(new OkusDetail.Prepared(request.Stacks));
             if (!request.Candidates.IsCompletedSuccessfully) return InlineResult.Pending;
             var data = request.Candidates.GetAwaiter().GetResult();
@@ -602,13 +602,18 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             if (request.Candidates == null)
             {
                 if (mod.Detail?.WaitForIndex(request.Stacks) == true) return;
-                request.Candidates = mod.Detail?.PrepareDetail(request.Stacks, request.Target) ??
+                request.Candidates = mod.Detail?.PrepareDetail(request.Stacks, request.Target, request.Cancellation.Token) ??
                     Task.FromResult(new OkusDetail.Prepared(request.Stacks));
             }
             if (!request.Candidates.IsCompleted) return;
 
             var data = request.Candidates.GetAwaiter().GetResult();
             if (!TryStep(request, data, mod.Config.DetailFrameBudgetMs)) return;
+        }
+        catch (OperationCanceledException)
+        {
+            Cancel();
+            return;
         }
         catch (Exception ex)
         {

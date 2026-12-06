@@ -42,7 +42,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
             return Game(recipe);
         }
 
-        public void Prepare(IEnumerable<CookingRecipe> recipes)
+        public void Prepare(IEnumerable<CookingRecipe> recipes, CancellationToken token = default)
         {
             if (!OkusDetail.MealCacheAllowed)
             {
@@ -51,7 +51,11 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
             }
             var unique = new HashSet<CookingRecipe>(ReferenceEqualityComparer.Instance);
             foreach (var recipe in recipes) if (recipe != null) unique.Add(recipe);
-            foreach (var recipe in unique) Get(recipe);
+            foreach (var recipe in unique)
+            {
+                token.ThrowIfCancellationRequested();
+                Get(recipe);
+            }
         }
 
         public void Disable()
@@ -202,9 +206,10 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         var value = new Store(mod, stacks);
         Volatile.Write(ref store, value);
         if (mod.Api != null && mod.Config.MealRecipeCache && OkusDetail.MealCacheAllowed)
-            _ = OkusWork.Run(OkusLane.Background, () =>
+            _ = OkusWork.Run(OkusLane.Background, ct =>
             {
-                try { value.Prepare(mod.Api.GetCookingRecipes()); }
+                try { value.Prepare(mod.Api.GetCookingRecipes(), ct); }
+                catch (OperationCanceledException) { }
                 catch (Exception ex) { mod.Debug($"meal prewarm skipped: {ex.Message}"); }
             });
         return value;
