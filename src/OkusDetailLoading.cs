@@ -108,7 +108,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public void Start()
         {
             if (MealText == null) return;
-            Work = Task.Run(() =>
+            Work = OkusWork.Run(OkusLane.Interactive, () =>
             {
                 try { return (RichTextComponentBase[])MealText.Invoke(Page, [Api, Stacks, Open])!; }
                 catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
@@ -528,7 +528,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         ActionConsumable<string> open, ItemStack stack, float top, List<ItemStack> containers,
         List<ItemStack> fuels, List<ItemStack> molds, List<ItemStack> anvils, bool haveText)
     {
-        return Task.Run(() =>
+        return OkusWork.Run(OkusLane.Interactive, () =>
         {
             var ingredient = new List<RichTextComponentBase>();
             bool afterIngredient = (bool)Ingredient.Invoke(job.Behavior,

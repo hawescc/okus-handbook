@@ -285,7 +285,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         Snapshot(dialog, category, state);
         snapshotTicks += Stopwatch.GetTimestamp() - started;
         int batch = mod.Config.BatchFiltering ? mod.Config.BatchSize : int.MaxValue;
-        _ = Task.Run(() =>
+        _ = OkusWork.Run(OkusLane.Interactive, () =>
         {
             Exception? error = null;
             long workStarted = Stopwatch.GetTimestamp();

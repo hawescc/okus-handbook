@@ -330,7 +330,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
 
             Stop();
             string? path = mod.Config.CacheDetailData && mod.Config.PersistentCaching && mod.Api.IsSinglePlayer ? cachePath : null;
-            if (mod.Config.AsyncDetailGeneration) _ = Task.Run(() => Calculate(job, path));
+            if (mod.Config.AsyncDetailGeneration) _ = OkusWork.Run(OkusLane.Background, () => Calculate(job, path));
             else Calculate(job, path);
         }
         catch (Exception ex)
@@ -919,7 +919,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             && !OkusHandbookSystem.HasForeignPatches(TreeSubset);
         bool defaultEquality = Uses(job, target.Collectible, EqualsStack);
         long itemClass = ClassKey(target.Class);
-        return Task.Run(() =>
+        return OkusWork.Run(OkusLane.Interactive, () =>
         {
             var registry = job.Registry?.Resolve(key, itemClass, defaultEquality);
             if (registry != null && mod.Config.MealRecipeCache && MealCacheAllowed && Meals.Current is { } store &&

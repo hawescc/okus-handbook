@@ -211,7 +211,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         var value = new Store(mod, stacks);
         Volatile.Write(ref store, value);
         if (mod.Api != null && mod.Config.MealRecipeCache && OkusDetail.MealCacheAllowed)
-            _ = Task.Run(() =>
+            _ = OkusWork.Run(OkusLane.Background, () =>
             {
                 try { value.Prepare(mod.Api.GetCookingRecipes()); }
                 catch (Exception ex) { mod.Debug($"meal prewarm skipped: {ex.Message}"); }
