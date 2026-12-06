@@ -98,6 +98,7 @@ static class Program
             VerifyMealPageCap(mod);
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
+            VerifySearchOwnership(mod);
             return 0;
         }
         catch (Exception ex)
@@ -633,6 +634,58 @@ static class Program
             var returns = Array.CreateInstance(returned, byproducts.Length);
             for (int i = 0; i < byproducts.Length; i++) returns.SetValue(byproducts[i], i);
             return Activator.CreateInstance(recipe, [value, output, returns])!;
+        }
+    }
+
+    static void VerifySearchOwnership(Assembly mod)
+    {
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var current = systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        object? previous = current.GetValue(null);
+        int mainThread = RuntimeEnv.MainThreadId;
+        RuntimeEnv.MainThreadId = Environment.CurrentManagedThreadId;
+        try
+        {
+            var system = new OkusHandbook.OkusHandbookSystem();
+            current.SetValue(null, system);
+            Type filterType = mod.GetType("OkusHandbook.OkusFilter", true)!;
+            object filter = Activator.CreateInstance(filterType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, new object[] { system }, null)!;
+            var dialog = (GuiDialogHandbook)RuntimeHelpers.GetUninitializedObject(typeof(GuiDialogHandbook));
+            object table = filterType.GetField("states", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(filter)!;
+            object state = table.GetType().GetMethod("GetOrCreateValue")!.Invoke(table, new object[] { dialog })!;
+            Type stateType = state.GetType();
+            void Set(string name, object value) =>
+                stateType.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(state, value);
+            object Get(string name) =>
+                stateType.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(state)!;
+
+            Set("Running", true);
+            Set("RunningGeneration", 7L);
+            Set("Pending", true);
+            filterType.GetField("worldEpoch", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(filter, 0);
+
+            filterType.GetMethod("Invalidate", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(filter, [dialog, false]);
+            if (!(bool)Get("Running"))
+                throw new Exception("invalidate released search ownership before the worker completed");
+
+            filterType.GetMethod("Abandon", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(filter, [dialog, state, 6L, 0, null]);
+            if (!(bool)Get("Running"))
+                throw new Exception("stale completion released a newer search");
+
+            Set("Pending", false);
+            filterType.GetMethod("Abandon", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(filter, [dialog, state, 7L, 0, null]);
+            if ((bool)Get("Running"))
+                throw new Exception("completed search never released ownership");
+
+            Console.WriteLine("PASS search ownership survives invalidation and rejects stale completion");
+        }
+        finally
+        {
+            current.SetValue(null, previous);
+            RuntimeEnv.MainThreadId = mainThread;
         }
     }
 
