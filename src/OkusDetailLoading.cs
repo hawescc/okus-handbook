@@ -334,8 +334,59 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         owner.CancelMeal();
         owner.pending = new Pending(dialog, page, inSlot, __instance, capi, allStacks, openDetailPageFor);
         owner.started++;
+        if (owner.TryCompleteNow(owner.pending))
+        {
+            var done = owner.pending;
+            owner.pending = null;
+            done.Steps?.Dispose();
+            done.Components.Clear();
+            owner.completed++;
+            owner.MarkScrollReady(page);
+            __result = done.Result!;
+            return false;
+        }
         __result = Loading(capi);
         return false;
+    }
+
+    // Pages whose index and sections are already ready should not pay for a
+    // loading frame and a second ReloadPage compose. Build them inline under a
+    // small frame budget; slower pages keep the existing staged path.
+    private bool TryCompleteNow(Pending request)
+    {
+        try
+        {
+            if (mod.Detail?.WaitForIndex(request.Stacks) == true) return false;
+            request.Candidates ??= mod.Detail?.PrepareDetail(request.Stacks, request.Target)
+                ?? Task.FromResult(new OkusDetail.Prepared(request.Stacks));
+            if (!request.Candidates.IsCompletedSuccessfully) return false;
+            var data = request.Candidates.GetAwaiter().GetResult();
+            if (!TryStep(request, data, 8)) return false;
+            request.Result = request.Components.ToArray();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            mod.Debug("inline detail compose skipped: " + ex.Message);
+            return false;
+        }
+    }
+
+    // Shared stepping path: one step at a time, stop as soon as the bulk recipe
+    // work is still running instead of spinning on a yield that cannot complete.
+    private bool TryStep(Pending request, OkusDetail.Prepared data, double budgetMs)
+    {
+        request.Steps ??= Generate(request, data.Overview).GetEnumerator();
+        long start = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            long stepStart = Stopwatch.GetTimestamp();
+            if (!(mod.Detail?.RunStep(data, request.Steps) ?? request.Steps.MoveNext())) return true;
+            string step = request.Steps.Current;
+            peakSteps[step] = Math.Max(peakSteps.GetValueOrDefault(step), Stopwatch.GetElapsedTime(stepStart).TotalMilliseconds);
+            if (request.Bulk is { IsCompleted: false }) return false;
+            if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= budgetMs) return false;
+        }
     }
 
     private static bool MealPagePrefix(GuiHandbookMealRecipePage __instance, GuiComposer detailViewGui,
@@ -494,16 +545,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             if (!request.Candidates.IsCompleted) return;
 
             var data = request.Candidates.GetAwaiter().GetResult();
-            request.Steps ??= Generate(request, data.Overview).GetEnumerator();
-            long frameStart = Stopwatch.GetTimestamp();
-            while (true)
-            {
-                long start = Stopwatch.GetTimestamp();
-                if (!(mod.Detail?.RunStep(data, request.Steps) ?? request.Steps.MoveNext())) break;
-                string step = request.Steps.Current;
-                peakSteps[step] = Math.Max(peakSteps.GetValueOrDefault(step), Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-                if (Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds >= 4) return;
-            }
+            if (!TryStep(request, data, 4)) return;
         }
         catch (Exception ex)
         {
