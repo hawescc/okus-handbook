@@ -134,4 +134,4 @@ GPL-3.0. See [LICENSE](LICENSE).
 
 Releases 1.0.1 and earlier were published under the MIT license; 1.0.2 and later are GPL-3.0.
 
-Corresponding source for a release is the commit recorded in `SOURCE.txt` inside the release ZIP, at <https://github.com/hawescc/okus-handbook>.
+Source: <https://github.com/hawescc/okus-handbook>.
