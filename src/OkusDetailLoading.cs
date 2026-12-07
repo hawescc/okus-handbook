@@ -115,6 +115,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public readonly ActionConsumable<string> Open = open;
         public Task<RichTextComponentBase[]>? Work;
         public RichTextComponentBase[]? Result;
+        public bool Reloaded;
         public readonly CancellationTokenSource Cancellation = new();
         public readonly OkusTextureDeferral.Owner Textures = new();
 
@@ -541,20 +542,24 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             CancelMeal();
             return;
         }
-        if (meal.Result != null || meal.Work == null || !meal.Work.IsCompleted) return;
+        if (meal.Reloaded || meal.Work == null || !meal.Work.IsCompleted) return;
+        if (meal.Result == null)
+        {
+            try
+            {
+                meal.Result = meal.Work.GetAwaiter().GetResult() ??
+                    throw new InvalidOperationException("meal recipe page produced no components");
+            }
+            catch (Exception ex)
+            {
+                MealFallback(meal, "staged meal recipe failed", ex);
+                return;
+            }
+        }
+        if (OkusTextureDeferral.Flush(meal.Textures, 16) > 0) return;
+        meal.Reloaded = true;
         try
         {
-            meal.Result = meal.Work.GetAwaiter().GetResult() ??
-                throw new InvalidOperationException("meal recipe page produced no components");
-        }
-        catch (Exception ex)
-        {
-            MealFallback(meal, "staged meal recipe failed", ex);
-            return;
-        }
-        try
-        {
-            OkusTextureDeferral.Flush(meal.Textures);
             meal.Dialog.ReloadPage();
         }
         catch (Exception ex)
