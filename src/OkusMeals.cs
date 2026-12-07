@@ -10,15 +10,12 @@ namespace OkusHandbook;
 
 internal sealed class OkusMeals(OkusHandbookSystem mod)
 {
-    private readonly OkusHandbookSystem mod = mod;
-
     internal sealed class Store(OkusHandbookSystem mod, ItemStack[] stacks)
     {
         private const int MaxRecipes = 1024;
-        private readonly OkusHandbookSystem mod = mod;
         private readonly ConcurrentDictionary<CookingRecipe, Lazy<Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>?>> maps =
             new(ReferenceEqualityComparer.Instance);
-        private long hits, misses, built, failed, buildTicks;
+        private long built, buildTicks;
         private readonly ConcurrentDictionary<string, Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>> published =
             new(StringComparer.Ordinal);
         private Dictionary<string, List<ItemStack>>? index;
@@ -27,13 +24,8 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
 
         public ItemStack[] Stacks { get; } = stacks;
         public int Count => maps.Count;
-        public long Hits => Interlocked.Read(ref hits);
-        public long Misses => Interlocked.Read(ref misses);
         public long Built => Interlocked.Read(ref built);
-        public long Failed => Interlocked.Read(ref failed);
         public double BuildMs => Interlocked.Read(ref buildTicks) / (double)Stopwatch.Frequency * 1000;
-        public void Hit() => Interlocked.Increment(ref hits);
-        public void Miss() => Interlocked.Increment(ref misses);
 
         public Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? TryGet(CookingRecipe recipe)
         {
@@ -176,7 +168,6 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
             }
             catch (Exception ex)
             {
-                Interlocked.Increment(ref failed);
                 mod.Debug($"meal table for {recipe.Code} skipped: {ex.Message}");
                 return null;
             }
@@ -223,7 +214,6 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
     public void Disable() => Current?.Disable();
 
     public string Stats() => Current is { } current
-        ? $"meal tables {current.Count:N0} prepared, {current.Hits:N0} hits, {current.Misses:N0} misses, " +
-          $"{current.Built:N0} builds ({current.BuildMs:F1} ms)"
+        ? $"meal tables {current.Count:N0} prepared, {current.Built:N0} builds ({current.BuildMs:F1} ms)"
         : "meal tables off";
 }

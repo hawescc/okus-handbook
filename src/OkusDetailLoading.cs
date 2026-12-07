@@ -13,7 +13,6 @@ namespace OkusHandbook;
 internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 {
     private static readonly Type DialogType = typeof(GuiDialogHandbook);
-    private static readonly Type PageType = typeof(GuiHandbookItemStackPage);
     private static readonly Type BehaviorType = typeof(CollectibleBehaviorHandbookTextAndExtraInfo);
     private static readonly MethodInfo Info = AccessTools.DeclaredMethod(BehaviorType, "GetHandbookInfo", OkusDetail.InfoArgs);
     private static readonly MethodInfo Init = AccessTools.DeclaredMethod(DialogType, "initDetailGui", []);
@@ -219,11 +218,11 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             mod.Patch(typeof(CairoFont), nameof(CairoFont.GetTextExtents), [typeof(string)],
                 typeof(OkusCairoGate), nameof(OkusCairoGate.Begin), finalizer: nameof(OkusCairoGate.End));
             mod.Patch(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string)],
-                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadMark));
+                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThread));
             mod.Patch(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string), typeof(object)],
-                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadMark));
+                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThread));
             mod.Patch(typeof(SlideshowGridRecipeTextComponent), "GenerateHover", [],
-                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThreadHover));
+                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThread));
             foreach (var args in new[]
             {
                 new[] { typeof(string), typeof(CairoFont), typeof(int), typeof(int), typeof(TextBackground), typeof(EnumTextOrientation), typeof(bool) },
@@ -506,11 +505,6 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
     private static RichTextComponentBase[] Loading(ICoreClientAPI api) =>
         [new RichTextComponent(api, Lang.Get("Loading..."), CairoFont.WhiteSmallText())];
-
-    private static void Dispose(IEnumerable<RichTextComponentBase> components)
-    {
-        foreach (var component in components) component.Dispose();
-    }
 
     private static void Rendered(GuiDialogHandbook __instance)
     {
@@ -828,7 +822,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }, TaskScheduler.Default);
     }
 
-    private static void Dispose(List<RichTextComponentBase> components)
+    private static void Dispose(IEnumerable<RichTextComponentBase> components)
     {
         foreach (var component in components) component.Dispose();
     }

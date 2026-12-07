@@ -14,7 +14,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
     private static readonly AccessTools.FieldRef<GuiDialogHandbook, List<GuiHandbookPage>>? Pages = Field<List<GuiHandbookPage>>("allHandbookPages");
     private static readonly AccessTools.FieldRef<GuiDialogHandbook, Dictionary<string, int>>? Numbers = Field<Dictionary<string, int>>("pageNumberByPageCode");
     private static readonly AccessTools.FieldRef<GuiDialogHandbook, bool>? Loading = Field<bool>("loadingPagesAsync");
-    private static long serial, worldGeneration;
+    private static long worldGeneration;
 
     private readonly ConditionalWeakTable<GuiDialogHandbook, LoadState> states = new();
     private readonly HashSet<LoadState> pumps = new();
@@ -23,7 +23,6 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
 
     private sealed class LoadState
     {
-        public readonly long Serial = Interlocked.Increment(ref serial);
         public readonly object Sync = new();
         public readonly Queue<Chunk> Chunks = new();
         public List<GuiHandbookPage>? Result;
