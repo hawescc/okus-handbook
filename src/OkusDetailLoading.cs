@@ -671,6 +671,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             limit = (int)Math.Min(int.MaxValue, (long)baseLimit * (extra + 1L));
         if (components.Count <= limit) return components;
         int hidden = components.Count - limit;
+        for (int i = limit; i < components.Count; i++) components[i].Dispose();
         components.RemoveRange(limit, hidden);
         components.Add(new LinkTextComponent(api, $"+{hidden} more entries (click to expand)\n", CairoFont.WhiteSmallText(),
             _ => Expand(job)));
