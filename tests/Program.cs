@@ -29,6 +29,12 @@ static class Program
     static bool DummyPrefix() => true;
     static int phaseFilterCalls;
     static bool CountPhaseFilter() { phaseFilterCalls++; return false; }
+    static int textureGenerations;
+    static LoadedTexture FakeTexture()
+    {
+        Interlocked.Increment(ref textureGenerations);
+        return (LoadedTexture)RuntimeHelpers.GetUninitializedObject(typeof(LoadedTexture));
+    }
 
     static int Main()
     {
@@ -102,6 +108,8 @@ static class Program
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
             VerifySearchOwnership(mod);
+            VerifySnapshotAppend(mod);
+            VerifyTextureFlushBudget(mod);
             VerifyPageStagingState(mod);
             VerifyLateDisposal(mod);
             VerifyDetailOpenGuard(mod);
@@ -756,6 +764,104 @@ static class Program
         }
         finally
         {
+            current.SetValue(null, previous);
+            RuntimeEnv.MainThreadId = mainThread;
+        }
+    }
+
+    static void VerifySnapshotAppend(Assembly mod)
+    {
+        var filterType = mod.GetType("OkusHandbook.OkusFilter", true)!;
+        var filter = Activator.CreateInstance(filterType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, [new OkusHandbook.OkusHandbookSystem()], null)!;
+        var dialog = (GuiDialogHandbook)RuntimeHelpers.GetUninitializedObject(typeof(GuiDialogHandbook));
+        var pages = new List<GuiHandbookPage>();
+        typeof(GuiDialogHandbook).GetField("allHandbookPages", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(dialog, pages);
+        object table = filterType.GetField("states", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(filter)!;
+        object state = table.GetType().GetMethod("GetOrCreateValue")!.Invoke(table, [dialog])!;
+        var stateType = state.GetType();
+        var input = (System.Collections.IList)stateType.GetField("Input",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(state)!;
+        var snapshot = filterType.GetMethod("Snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        string TextAt(int index) =>
+            (string)input[index]!.GetType().GetProperty("Text")!.GetValue(input[index])!;
+
+        GuiHandbookTextPage Page(string code, string text)
+        {
+            var page = (GuiHandbookTextPage)RuntimeHelpers.GetUninitializedObject(typeof(GuiHandbookTextPage));
+            page.pageCode = code;
+            page.categoryCode = "guide";
+            page.Title = text;
+            page.Text = text;
+            return page;
+        }
+
+        var one = Page("one", "one");
+        var two = Page("two", "two");
+        pages.Add(one);
+        pages.Add(two);
+        snapshot.Invoke(filter, [dialog, null, state]);
+        if (input.Count != 2 || TextAt(0) != "one" || TextAt(1) != "two")
+            throw new Exception("initial search snapshot did not capture both pages");
+
+        one.Text = "changed-one";
+        pages.Add(Page("three", "three"));
+        snapshot.Invoke(filter, [dialog, null, state]);
+        if (input.Count != 3 || TextAt(0) != "one" || TextAt(2) != "three")
+            throw new Exception("appended search snapshot recaptured existing pages");
+
+        pages.RemoveAt(0);
+        two.Text = "changed-two";
+        snapshot.Invoke(filter, [dialog, null, state]);
+        if (input.Count != 2 || TextAt(0) != "changed-two" || TextAt(1) != "three")
+            throw new Exception("search snapshot did not recapture after a removal");
+        Console.WriteLine("PASS search snapshots append new pages and recapture after removals");
+    }
+
+    static void VerifyTextureFlushBudget(Assembly mod)
+    {
+        var deferralType = mod.GetType("OkusHandbook.OkusTextureDeferral", true)!;
+        var ownerType = deferralType.GetNestedType("Owner", BindingFlags.NonPublic)!;
+        var deferredType = deferralType.GetNestedType("Deferred", BindingFlags.NonPublic)!;
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var current = systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        object? previous = current.GetValue(null);
+        int mainThread = RuntimeEnv.MainThreadId;
+        RuntimeEnv.MainThreadId = Environment.CurrentManagedThreadId;
+        current.SetValue(null, new OkusHandbook.OkusHandbookSystem());
+        var discard = deferralType.GetMethod("Discard", BindingFlags.Static | BindingFlags.Public)!;
+        object? owner = null;
+        try
+        {
+            owner = Activator.CreateInstance(ownerType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, null, null)!;
+            var enqueue = ownerType.GetMethod("Enqueue", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            var count = ownerType.GetProperty("Count", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            var flush = deferralType.GetMethod("Flush", BindingFlags.Static | BindingFlags.Public)!;
+            var fake = typeof(Program).GetMethod(nameof(FakeTexture), BindingFlags.Static | BindingFlags.NonPublic)!;
+            for (int i = 0; i < 20; i++)
+            {
+                var placeholder = (LoadedTexture)RuntimeHelpers.GetUninitializedObject(typeof(LoadedTexture));
+                var deferred = Activator.CreateInstance(deferredType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null, [null, fake, Array.Empty<object>(), placeholder], null)!;
+                if (!(bool)enqueue.Invoke(owner, [deferred])!)
+                    throw new Exception("deferred texture owner rejected an upload");
+            }
+            if ((int)count.GetValue(owner)! != 20)
+                throw new Exception("deferred texture owner lost queued uploads");
+            textureGenerations = 0;
+            if ((int)flush.Invoke(null, [owner, 8])! != 12 || textureGenerations != 8)
+                throw new Exception("first bounded texture flush did not stop at eight uploads");
+            if ((int)flush.Invoke(null, [owner, 8])! != 4 || textureGenerations != 16)
+                throw new Exception("second bounded texture flush did not stop at eight uploads");
+            if ((int)flush.Invoke(null, [owner, 8])! != 0 || textureGenerations != 20)
+                throw new Exception("final bounded texture flush did not drain the queue");
+            Console.WriteLine("PASS deferred texture flushes advance in bounded batches");
+        }
+        finally
+        {
+            if (owner != null) discard.Invoke(null, [owner]);
             current.SetValue(null, previous);
             RuntimeEnv.MainThreadId = mainThread;
         }
