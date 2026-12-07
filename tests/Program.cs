@@ -274,7 +274,18 @@ static class Program
             if (parent == null || enter == null || !(Harmony.GetPatchInfo(parent)?.Prefixes.Any(patch =>
                     patch.PatchMethod == enter && patch.owner == "okushandbook") ?? false))
                 throw new Exception("viewport culling did not attach to GuiElementRichtext");
-            Console.WriteLine("PASS viewport and rich-text culling hooks attach");
+            var inView = AccessTools.DeclaredMethod(type, "InView");
+            bool View(double top, double bottom, double viewTop, double viewBottom) =>
+                (bool)inView.Invoke(null, [top, bottom, viewTop, viewBottom])!;
+            if (!View(100, 150, 100, 600))
+                throw new Exception("a row inside the clip was culled");
+            if (View(700, 750, 100, 600))
+                throw new Exception("a row outside the clip and margin was kept");
+            if (View(1100, 1150, 0, 1000))
+                throw new Exception("an off-screen row was kept");
+            if (!View(50, 90, 100, 600))
+                throw new Exception("a row within the culling margin was culled");
+            Console.WriteLine("PASS viewport and rich-text culling hooks attach and intersect screen bounds");
         }
         finally { new Harmony("okushandbook").UnpatchAll("okushandbook"); }
     }

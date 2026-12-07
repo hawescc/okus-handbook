@@ -29,7 +29,10 @@ internal sealed class OkusCulling(OkusHandbookSystem mod)
     private static void EnterClip(GuiElementRichtext __instance, out Clip? __state)
     {
         __state = clip;
-        clip = new Clip(__instance.Bounds.renderY, __instance.Bounds.renderY + __instance.Bounds.OuterHeight);
+        var inside = __instance.InsideClipBounds;
+        clip = inside == null || inside.OuterHeight <= 0
+            ? null
+            : new Clip(inside.renderY, inside.renderY + inside.OuterHeight);
     }
 
     private static void ExitClip(Clip? __state) => clip = __state;
@@ -48,13 +51,16 @@ internal sealed class OkusCulling(OkusHandbookSystem mod)
         double viewTop = 0, viewBottom = api.Render.FrameHeight;
         if (clip is { } bounds)
         {
-            viewTop = bounds.Top;
-            viewBottom = bounds.Bottom;
+            viewTop = Math.Max(viewTop, bounds.Top);
+            viewBottom = Math.Min(viewBottom, bounds.Bottom);
         }
-        if (top <= viewBottom + Margin && bottom >= viewTop - Margin) return true;
+        if (InView(top, bottom, viewTop, viewBottom)) return true;
         OkusHandbookSystem.Current?.Culling?.Skip();
         return false;
     }
+
+    private static bool InView(double top, double bottom, double viewTop, double viewBottom) =>
+        top <= viewBottom + Margin && bottom >= viewTop - Margin;
 
     private void Skip() => culled++;
     public void ResetStats() => culled = 0;
