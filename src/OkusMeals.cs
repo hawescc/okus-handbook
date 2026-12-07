@@ -100,16 +100,13 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                 var ingredients = recipe.Ingredients;
                 if (ingredients == null || recipe.Code == null) return null;
                 var rows = new (CookingRecipeIngredient Key, HashSet<ItemStack?> Set)?[ingredients.Length];
-                Parallel.For(0, ingredients.Length, new ParallelOptions
-                {
-                    MaxDegreeOfParallelism = Math.Clamp(OkusWork.BackgroundBudget, 1, 4)
-                }, index =>
+                var byCode = ByCode();
+                void Row(int index)
                 {
                     var ingredient = ingredients[index];
                     if (ingredient?.ValidStacks == null) return;
                     Resolve(ingredient);
                     var valid = new HashSet<ItemStack?>();
-                    var byCode = ByCode();
                     var candidates = new HashSet<ItemStack>(ReferenceEqualityComparer.Instance);
                     foreach (var entry in ingredient.ValidStacks)
                     {
@@ -147,7 +144,14 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                     }
                     if (ingredient.MinQuantity <= 0) valid.Add(null);
                     rows[index] = (ingredient.Clone(), valid);
-                });
+                }
+                if (ingredients.Length == 1 || OkusWork.BackgroundBudget == 1)
+                    for (int index = 0; index < ingredients.Length; index++) Row(index);
+                else
+                    Parallel.For(0, ingredients.Length, new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = Math.Clamp(OkusWork.BackgroundBudget, 1, 4)
+                    }, Row);
                 var map = new Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>(ingredients.Length);
                 foreach (var row in rows)
                 {
