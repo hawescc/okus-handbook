@@ -418,6 +418,24 @@ static class Program
                 if (Environment.GetEnvironmentVariable("OKUS_TEST_OVERHAUL") is { } path)
                     VerifyOverhaulDetail(path, type, loading, behavior);
                 else AccessTools.DeclaredMethod(loadingType, "Install").Invoke(loading, null);
+
+                var mainThread = AccessTools.DeclaredMethod(mod.GetType("OkusHandbook.OkusThreadSafety", true)!, "MainThread");
+                var threadTargets = new[]
+                {
+                    AccessTools.DeclaredMethod(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string)]),
+                    AccessTools.DeclaredMethod(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string), typeof(object)]),
+                    AccessTools.DeclaredMethod(typeof(SlideshowGridRecipeTextComponent), "GenerateHover", Type.EmptyTypes)
+                };
+                foreach (var threadTarget in threadTargets)
+                {
+                    if (threadTarget == null) throw new Exception("A thread-safety patch target could not be resolved.");
+                    if (mainThread == null) throw new Exception("OkusThreadSafety.MainThread could not be resolved.");
+                    if (!(Harmony.GetPatchInfo(threadTarget)?.Prefixes.Any(patch =>
+                            patch.PatchMethod == mainThread && patch.owner == "okushandbook") ?? false))
+                        throw new Exception($"Thread-safety hook missing on {threadTarget.DeclaringType!.Name}.{threadTarget.Name}.");
+                }
+                Console.WriteLine("PASS thread-safety prefixes attach to both Mark overloads and GenerateHover");
+
                 var opened = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.OnGuiOpened), []);
                 var rewritten = PatchProcessor.GetCurrentInstructions(opened);
                 foreach (string selector in new[] { "OpenOverview", "FilterOverview" })
