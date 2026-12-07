@@ -348,21 +348,44 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
     {
         List<GuiHandbookPage> source = Pages(dialog);
         string locale = Lang.CurrentLocale;
-        if (ReferenceEquals(state.Source, source) && state.SourceCount == source.Count && state.Locale == locale)
+        bool sameSource = ReferenceEquals(state.Source, source) && state.Locale == locale;
+        if (sameSource && state.SourceCount == source.Count)
         {
             foreach (int i in state.LivePages) state.Input[i] = CaptureEntry(source[i], category, live: true);
             return;
+        }
+        if (sameSource && source.Count > state.SourceCount && state.Input.Count == state.SourceCount)
+        {
+            bool samePrefix = true;
+            for (int i = 0; i < state.SourceCount; i++)
+                if (!ReferenceEquals(state.Input[i].Page, source[i])) { samePrefix = false; break; }
+            if (samePrefix)
+            {
+                var liveTypes = state.LiveTypes;
+                foreach (int i in state.LivePages) state.Input[i] = CaptureEntry(source[i], category, live: true);
+                state.Input.EnsureCapacity(source.Count);
+                for (int i = state.SourceCount; i < source.Count; i++)
+                {
+                    var page = source[i];
+                    var type = page.GetType();
+                    if (!liveTypes.TryGetValue(type, out bool live)) liveTypes[type] = live = NeedsLiveCapture(type);
+                    if (live) state.LivePages.Add(state.Input.Count);
+                    state.Input.Add(CaptureEntry(page, category, live));
+                }
+                state.SourceCount = source.Count;
+                return;
+            }
         }
 
         state.Input.Clear();
         state.Input.EnsureCapacity(source.Count);
         state.LivePages.Clear();
-        var liveTypes = state.LiveTypes;
-        liveTypes.Clear();
+        var types = state.LiveTypes;
+        types.Clear();
         foreach (GuiHandbookPage page in source)
         {
             Type type = page.GetType();
-            if (!liveTypes.TryGetValue(type, out bool live)) liveTypes[type] = live = NeedsLiveCapture(type);
+            if (!types.TryGetValue(type, out bool live)) types[type] = live = NeedsLiveCapture(type);
             if (live) state.LivePages.Add(state.Input.Count);
             state.Input.Add(CaptureEntry(page, category, live));
         }
