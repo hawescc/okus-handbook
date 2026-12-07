@@ -12,6 +12,7 @@ namespace OkusHandbook;
 
 internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 {
+    private const int DisposeBatchSize = 64;
     private static readonly object CairoGate = new();
     private static readonly Type DialogType = typeof(GuiDialogHandbook);
     private static readonly Type BehaviorType = typeof(CollectibleBehaviorHandbookTextAndExtraInfo);
@@ -764,9 +765,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             var ingredient = job.IngredientWork.GetAwaiter().GetResult();
             while (OkusTextureDeferral.Flush(job.Textures, 16) > 0) yield return "texture upload";
             components.AddRange(ingredient.Components);
+            ingredient.Components.Clear();
+            while (DisposeBatch(ingredient.Hidden, DisposeBatchSize)) yield return "dispose ingredient extras";
             job.IngredientConsumed = true;
-            Dispose(ingredient.Hidden);
-            ingredient.Hidden.Clear();
             haveText = ingredient.HaveText;
         }
         else
@@ -782,9 +783,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             var created = job.CreatedWork.GetAwaiter().GetResult();
             while (OkusTextureDeferral.Flush(job.Textures, 16) > 0) yield return "texture upload";
             components.AddRange(created.Components);
+            created.Components.Clear();
+            while (DisposeBatch(created.Hidden, DisposeBatchSize)) yield return "dispose creation extras";
             job.CreatedConsumed = true;
-            Dispose(created.Hidden);
-            created.Hidden.Clear();
             haveText = created.HaveText;
         }
         else
@@ -846,6 +847,15 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static void Dispose(IEnumerable<RichTextComponentBase> components)
     {
         foreach (var component in components) component.Dispose();
+    }
+
+    private static bool DisposeBatch(List<RichTextComponentBase> components, int max)
+    {
+        int count = Math.Min(max, components.Count);
+        int start = components.Count - count;
+        for (int i = start; i < components.Count; i++) components[i].Dispose();
+        components.RemoveRange(start, count);
+        return components.Count != 0;
     }
 
     public void ResetStats()
