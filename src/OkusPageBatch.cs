@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
@@ -32,7 +31,6 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
         public bool StagingDone;
         public bool Aborted;
         public long ListenerId;
-        public long LastFilter;
         public bool LoadingCleared;
         public bool Finished;
     }
@@ -301,12 +299,12 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
                 {
                     state.LoadingCleared = true;
                     loadingRef(dialog) = false;
-                    if (!(drained && stagingDone)) Filter(dialog, state);
+                    if (!(drained && stagingDone)) dialog.FilterItems();
                 }
             }
             else if (hasChunk && state.LoadingCleared && !(drained && stagingDone))
             {
-                Filter(dialog, state);
+                dialog.FilterItems();
             }
 
             if (drained && stagingDone)
@@ -327,14 +325,6 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
             Release(state);
             StopPump(state);
         }
-    }
-
-    private static void Filter(GuiDialogHandbook dialog, LoadState state)
-    {
-        long now = Stopwatch.GetTimestamp();
-        if (state.LastFilter != 0 && Stopwatch.GetElapsedTime(state.LastFilter, now).TotalMilliseconds < 50) return;
-        state.LastFilter = now;
-        dialog.FilterItems();
     }
 
     private static void Release(LoadState state)

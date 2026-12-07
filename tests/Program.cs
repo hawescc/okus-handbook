@@ -27,6 +27,8 @@ static class Program
 
     static void Dummy() { }
     static bool DummyPrefix() => true;
+    static int phaseFilterCalls;
+    static bool CountPhaseFilter() { phaseFilterCalls++; return false; }
 
     static int Main()
     {
@@ -770,7 +772,30 @@ static class Program
         if ((bool)isStaging.Invoke(batch, new object[] { dialog })!)
             throw new Exception("aborted batch still reported staging");
 
-        Console.WriteLine("PASS page staging covers queued chunks until finish");
+        Set("Aborted", false);
+        Set("StagingDone", false);
+        Set("LoadingCleared", true);
+        batchType.GetField("worldGeneration", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, 0L);
+        stateType.GetField("LastFilter", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.SetValue(
+            state, System.Diagnostics.Stopwatch.GetTimestamp());
+        var chunks = stateType.GetField("Chunks", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(state)!;
+        chunks.GetType().GetMethod("Enqueue")!.Invoke(chunks, new object?[] { null });
+
+        var harmony = new Harmony("okushandbook-phase-test");
+        try
+        {
+            var filter = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes);
+            harmony.Patch(filter, prefix: new HarmonyMethod(typeof(Program).GetMethod(
+                nameof(CountPhaseFilter), BindingFlags.Static | BindingFlags.NonPublic)!));
+            phaseFilterCalls = 0;
+            batchType.GetMethod("Pump", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(batch, new object?[] { dialog, state, 0L });
+            if (phaseFilterCalls != 1)
+                throw new Exception($"a page phase marker produced {phaseFilterCalls} filters, expected 1");
+        }
+        finally { harmony.UnpatchAll("okushandbook-phase-test"); }
+
+        Console.WriteLine("PASS page staging covers queued chunks until finish and phase markers filter");
     }
 
     static void VerifyLateDisposal(Assembly mod)
