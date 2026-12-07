@@ -12,6 +12,7 @@ namespace OkusHandbook;
 
 internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 {
+    private static readonly object CairoGate = new();
     private static readonly Type DialogType = typeof(GuiDialogHandbook);
     private static readonly Type BehaviorType = typeof(CollectibleBehaviorHandbookTextAndExtraInfo);
     private static readonly MethodInfo Info = AccessTools.DeclaredMethod(BehaviorType, "GetHandbookInfo", OkusDetail.InfoArgs);
@@ -143,6 +144,16 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private static MethodInfo Section(string name) => AccessTools.DeclaredMethod(BehaviorType, name);
     private static OkusDetailLoading? Owner => OkusHandbookSystem.Current?.DetailLoading;
     private bool OnMainThread => mod.OnMainThread;
+    private static bool MainThread() => OkusHandbookSystem.Current?.OnMainThread ?? true;
+    private static void CairoBegin(out bool __state)
+    {
+        Monitor.Enter(CairoGate);
+        __state = true;
+    }
+    private static void CairoEnd(bool __state)
+    {
+        if (__state) Monitor.Exit(CairoGate);
+    }
     private bool IsHoveringItem => mod.Api.World.Player?.InventoryManager.CurrentHoveredSlot?.Itemstack != null;
 
     private bool HoveredPageReady(GuiDialogHandbook dialog)
@@ -216,13 +227,13 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             mod.Patch(MealPage, nameof(GuiHandbookMealRecipePage.ComposePage), MealComposeArgs, hooks,
                 prefix: nameof(MealPagePrefix));
             mod.Patch(typeof(CairoFont), nameof(CairoFont.GetTextExtents), [typeof(string)],
-                typeof(OkusCairoGate), nameof(OkusCairoGate.Begin), finalizer: nameof(OkusCairoGate.End));
+                hooks, nameof(CairoBegin), finalizer: nameof(CairoEnd));
             mod.Patch(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string)],
-                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThread));
+                hooks, nameof(MainThread));
             mod.Patch(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string), typeof(object)],
-                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThread));
+                hooks, nameof(MainThread));
             mod.Patch(typeof(SlideshowGridRecipeTextComponent), "GenerateHover", [],
-                typeof(OkusThreadSafety), nameof(OkusThreadSafety.MainThread));
+                hooks, nameof(MainThread));
             foreach (var args in new[]
             {
                 new[] { typeof(string), typeof(CairoFont), typeof(int), typeof(int), typeof(TextBackground), typeof(EnumTextOrientation), typeof(bool) },

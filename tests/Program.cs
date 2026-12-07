@@ -419,7 +419,7 @@ static class Program
                     VerifyOverhaulDetail(path, type, loading, behavior);
                 else AccessTools.DeclaredMethod(loadingType, "Install").Invoke(loading, null);
 
-                var mainThread = AccessTools.DeclaredMethod(mod.GetType("OkusHandbook.OkusThreadSafety", true)!, "MainThread");
+                var mainThread = AccessTools.DeclaredMethod(loadingType, "MainThread");
                 var threadTargets = new[]
                 {
                     AccessTools.DeclaredMethod(typeof(FrameProfilerUtil), nameof(FrameProfilerUtil.Mark), [typeof(string)]),
@@ -429,7 +429,7 @@ static class Program
                 foreach (var threadTarget in threadTargets)
                 {
                     if (threadTarget == null) throw new Exception("A thread-safety patch target could not be resolved.");
-                    if (mainThread == null) throw new Exception("OkusThreadSafety.MainThread could not be resolved.");
+                    if (mainThread == null) throw new Exception("OkusDetailLoading.MainThread could not be resolved.");
                     if (!(Harmony.GetPatchInfo(threadTarget)?.Prefixes.Any(patch =>
                             patch.PatchMethod == mainThread && patch.owner == "okushandbook") ?? false))
                         throw new Exception($"Thread-safety hook missing on {threadTarget.DeclaringType!.Name}.{threadTarget.Name}.");
