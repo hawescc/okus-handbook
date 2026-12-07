@@ -24,7 +24,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
     private sealed class LoadState
     {
         public readonly object Sync = new();
-        public readonly Queue<Chunk> Chunks = new();
+        public readonly Queue<List<GuiHandbookPage>?> Chunks = new();
         public List<GuiHandbookPage>? Result;
         public HashSet<GuiHandbookPage>? Early;
         public HashSet<string>? Published;
@@ -229,14 +229,12 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
         return true;
     }
 
-    private sealed record Chunk(List<GuiHandbookPage>? Pages);
-
     private static bool Enqueue(LoadState state, List<GuiHandbookPage> chunk)
     {
         lock (state.Sync)
         {
             if (state.Aborted) return false;
-            state.Chunks.Enqueue(new Chunk(chunk));
+            state.Chunks.Enqueue(chunk);
             return true;
         }
     }
@@ -246,7 +244,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
         lock (state.Sync)
         {
             if (state.Aborted) return false;
-            state.Chunks.Enqueue(new Chunk(null));
+            state.Chunks.Enqueue(null);
             return true;
         }
     }
@@ -275,14 +273,16 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
             return;
         }
 
-        Chunk? chunk;
+        bool hasChunk;
+        List<GuiHandbookPage>? pages;
         bool drained, stagingDone;
         List<GuiHandbookPage>? result;
         HashSet<GuiHandbookPage>? early;
         HashSet<string>? published;
         lock (state.Sync)
         {
-            chunk = state.Chunks.Count != 0 ? state.Chunks.Dequeue() : null;
+            hasChunk = state.Chunks.Count != 0;
+            pages = hasChunk ? state.Chunks.Dequeue() : null;
             drained = state.Chunks.Count == 0;
             stagingDone = state.StagingDone;
             result = state.Result;
@@ -292,7 +292,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
 
         try
         {
-            if (chunk is { Pages: { } pages })
+            if (hasChunk && pages != null)
             {
                 Publish(dialog, state, generation, pages);
                 if (!state.LoadingCleared)
@@ -302,7 +302,7 @@ internal sealed class OkusPageBatch(OkusHandbookSystem mod)
                     if (!(drained && stagingDone)) dialog.FilterItems();
                 }
             }
-            else if (chunk != null && state.LoadingCleared && !(drained && stagingDone))
+            else if (hasChunk && state.LoadingCleared && !(drained && stagingDone))
             {
                 dialog.FilterItems();
             }
