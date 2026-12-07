@@ -762,7 +762,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             job.IngredientWork ??= StartIngredient(job, api, stacks, open, stack, top, containers, fuels, molds, haveText);
             while (!job.IngredientWork.IsCompleted) yield return "ingredient recipes";
             var ingredient = job.IngredientWork.GetAwaiter().GetResult();
-            OkusTextureDeferral.Flush(job.Textures);
+            while (OkusTextureDeferral.Flush(job.Textures, 16) > 0) yield return "texture upload";
             components.AddRange(ingredient.Components);
             job.IngredientConsumed = true;
             Dispose(ingredient.Hidden);
@@ -780,7 +780,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             job.CreatedWork ??= StartCreated(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
             while (!job.CreatedWork.IsCompleted) yield return "creation recipes";
             var created = job.CreatedWork.GetAwaiter().GetResult();
-            OkusTextureDeferral.Flush(job.Textures);
+            while (OkusTextureDeferral.Flush(job.Textures, 16) > 0) yield return "texture upload";
             components.AddRange(created.Components);
             job.CreatedConsumed = true;
             Dispose(created.Hidden);

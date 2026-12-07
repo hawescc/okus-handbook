@@ -24,14 +24,27 @@ internal static class OkusTextureDeferral
             }
         }
 
-        internal List<Deferred> Take()
+        internal List<Deferred> Take(int max = int.MaxValue)
         {
             lock (sync)
             {
-                var list = pending.ToList();
-                pending.Clear();
-                return list;
+                if (pending.Count == 0 || max <= 0) return [];
+                if (max >= pending.Count)
+                {
+                    var list = pending.ToList();
+                    pending.Clear();
+                    return list;
+                }
+                int count = Math.Min(max, pending.Count);
+                var part = pending.GetRange(pending.Count - count, count);
+                pending.RemoveRange(pending.Count - count, count);
+                return part;
             }
+        }
+
+        internal int Count
+        {
+            get { lock (sync) return pending.Count; }
         }
 
         internal List<Deferred> Seal()
@@ -92,10 +105,10 @@ internal static class OkusTextureDeferral
                 foreach (var deferred in owner.Seal()) deferred.Placeholder.Dispose();
     }
 
-    public static void Flush(Owner owner)
+    public static int Flush(Owner owner, int max = int.MaxValue)
     {
-        if (OkusHandbookSystem.Current?.OnMainThread != true) return;
-        foreach (var deferred in owner.Take())
+        if (OkusHandbookSystem.Current?.OnMainThread != true) return owner.Count;
+        foreach (var deferred in owner.Take(max))
         {
             try
             {
@@ -110,5 +123,6 @@ internal static class OkusTextureDeferral
                 OkusHandbookSystem.Current?.Warn("deferred text texture failed; leaving it empty", ex);
             }
         }
+        return owner.Count;
     }
 }
