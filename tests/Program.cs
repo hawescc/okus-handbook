@@ -268,7 +268,13 @@ static class Program
                 if (method == null || !(Harmony.GetPatchInfo(method)?.Prefixes.Any(patch => patch.owner == "okushandbook") ?? false))
                     throw new Exception($"offscreen culling did not attach to {component.Name}");
             }
-            Console.WriteLine("PASS offscreen rich-text culling hooks attach");
+            var parent = AccessTools.DeclaredMethod(typeof(GuiElementRichtext),
+                nameof(GuiElementRichtext.RenderInteractiveElements), [typeof(float)]);
+            var enter = AccessTools.DeclaredMethod(type, "EnterClip");
+            if (parent == null || enter == null || !(Harmony.GetPatchInfo(parent)?.Prefixes.Any(patch =>
+                    patch.PatchMethod == enter && patch.owner == "okushandbook") ?? false))
+                throw new Exception("viewport culling did not attach to GuiElementRichtext");
+            Console.WriteLine("PASS viewport and rich-text culling hooks attach");
         }
         finally { new Harmony("okushandbook").UnpatchAll("okushandbook"); }
     }

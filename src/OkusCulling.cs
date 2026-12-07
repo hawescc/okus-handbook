@@ -1,3 +1,4 @@
+using HarmonyLib;
 using Vintagestory.API.Client;
 using Vintagestory.GameContent;
 
@@ -6,12 +7,17 @@ namespace OkusHandbook;
 internal sealed class OkusCulling(OkusHandbookSystem mod)
 {
     private const double Margin = 96;
+    [ThreadStatic] private static Clip? clip;
     private long culled;
+
+    private readonly record struct Clip(double Top, double Bottom);
 
     public void Install()
     {
         var hooks = typeof(OkusCulling);
         Type[] args = [typeof(float), typeof(double), typeof(double), typeof(double)];
+        mod.Patch(typeof(GuiElementRichtext), nameof(GuiElementRichtext.RenderInteractiveElements), [typeof(float)],
+            hooks, nameof(EnterClip), finalizer: nameof(ExitClip), priority: Priority.First);
         Hook(typeof(SlideshowItemstackTextComponent));
         Hook(typeof(ItemstackTextComponent));
         Hook(typeof(MealstackTextComponent));
@@ -19,6 +25,14 @@ internal sealed class OkusCulling(OkusHandbookSystem mod)
         void Hook(Type type) =>
             mod.Patch(type, nameof(RichTextComponentBase.RenderInteractiveElements), args, hooks, nameof(Visible));
     }
+
+    private static void EnterClip(GuiElementRichtext __instance, out Clip? __state)
+    {
+        __state = clip;
+        clip = new Clip(__instance.Bounds.renderY, __instance.Bounds.renderY + __instance.Bounds.OuterHeight);
+    }
+
+    private static void ExitClip(Clip? __state) => clip = __state;
 
     private static bool Visible(RichTextComponentBase __instance, double renderY)
     {
@@ -31,8 +45,13 @@ internal sealed class OkusCulling(OkusHandbookSystem mod)
             top = Math.Min(top, lineTop);
             bottom = Math.Max(bottom, lineTop + Math.Max(line.Height, 1));
         }
-        double height = api.Render.FrameHeight;
-        if (top <= height + Margin && bottom >= -Margin) return true;
+        double viewTop = 0, viewBottom = api.Render.FrameHeight;
+        if (clip is { } bounds)
+        {
+            viewTop = bounds.Top;
+            viewBottom = bounds.Bottom;
+        }
+        if (top <= viewBottom + Margin && bottom >= viewTop - Margin) return true;
         OkusHandbookSystem.Current?.Culling?.Skip();
         return false;
     }
