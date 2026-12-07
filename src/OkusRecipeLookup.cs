@@ -71,8 +71,20 @@ internal sealed class OkusRecipeLookup(ICoreAPI api)
 
         private List<T> Find(Dictionary<long, List<int>> index, params long[] keys)
         {
-            return keys.SelectMany(key => index.GetValueOrDefault(key) ?? [])
-                .Distinct().Order().Select(i => facts[i]!.Recipe).ToList();
+            List<int> positions = [];
+            foreach (long key in keys)
+                if (index.TryGetValue(key, out var matches)) positions.AddRange(matches);
+            if (positions.Count == 0) return [];
+            positions.Sort();
+            var result = new List<T>(positions.Count);
+            int previous = -1;
+            foreach (int position in positions)
+            {
+                if (position == previous) continue;
+                result.Add(facts[position]!.Recipe);
+                previous = position;
+            }
+            return result;
         }
     }
 
