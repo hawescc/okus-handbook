@@ -668,7 +668,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         int baseLimit = mod.Config.DetailSectionLimit;
         if (baseLimit <= 0) return components;
-        string code = job.Page.PageCode ?? "";
+        var dialog = job.Dialog;
+        var page = job.Page;
+        string code = page.PageCode ?? "";
         int limit = baseLimit;
         if (expanded.TryGetValue(code, out int extra))
             limit = (int)Math.Min(int.MaxValue, (long)baseLimit * (extra + 1L));
@@ -677,17 +679,17 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         for (int i = limit; i < components.Count; i++) hidden.Add(components[i]);
         components.RemoveRange(limit, hiddenCount);
         components.Add(new LinkTextComponent(api, $"+{hiddenCount} more entries (click to expand)\n", CairoFont.WhiteSmallText(),
-            _ => Expand(job)));
+            _ => Expand(dialog, page)));
         return components;
     }
 
-    private static void Expand(Pending job)
+    private static void Expand(GuiDialogHandbook dialog, GuiHandbookPage page)
     {
-        if (Owner is not { } owner || job.Page.PageCode is not { } code) return;
+        if (Owner is not { } owner || page.PageCode is not { } code) return;
         owner.expanded.AddOrUpdate(code, 1, (_, value) => value + 1);
-        owner.BeginLoadingScroll(job.Dialog, job.Page);
+        owner.BeginLoadingScroll(dialog, page);
         owner.Cancel();
-        job.Dialog.ReloadPage();
+        dialog.ReloadPage();
     }
 
     private IEnumerable<string> Generate(Pending job, ItemStack[] candidates)
@@ -753,6 +755,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             components.AddRange(ingredient.Components);
             job.IngredientConsumed = true;
             Dispose(ingredient.Hidden);
+            ingredient.Hidden.Clear();
             haveText = ingredient.HaveText;
         }
         else
@@ -770,6 +773,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             components.AddRange(created.Components);
             job.CreatedConsumed = true;
             Dispose(created.Hidden);
+            created.Hidden.Clear();
             haveText = created.HaveText;
         }
         else
@@ -806,10 +810,10 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         if (!request.IngredientConsumed)
             DisposeLater(request.IngredientWork, action => mod.Api.Event.EnqueueMainThreadTask(action, "okushandbook-discard"),
-                bulk => { Dispose(bulk.Components); Dispose(bulk.Hidden); });
+                bulk => { Dispose(bulk.Components); bulk.Components.Clear(); Dispose(bulk.Hidden); bulk.Hidden.Clear(); });
         if (!request.CreatedConsumed)
             DisposeLater(request.CreatedWork, action => mod.Api.Event.EnqueueMainThreadTask(action, "okushandbook-discard"),
-                bulk => { Dispose(bulk.Components); Dispose(bulk.Hidden); });
+                bulk => { Dispose(bulk.Components); bulk.Components.Clear(); Dispose(bulk.Hidden); bulk.Hidden.Clear(); });
     }
 
     private static void DisposeLater<T>(Task<T>? task, Action<Action> dispatch, Action<T> dispose)
