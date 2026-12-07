@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -30,6 +31,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private const int MaxLinks = 1048576;
     private const int MaxCachedQueries = 256;
     private const int MaxCachedCandidates = 8192;
+    private const int DiskSchema = 3;
     private static readonly Type Behavior = typeof(CollectibleBehaviorHandbookTextAndExtraInfo);
     private static readonly MethodInfo Info = AccessTools.DeclaredMethod(Behavior, "GetHandbookInfo", InfoArgs);
     private static readonly MethodInfo Created = AccessTools.DeclaredMethod(Behavior, "addCreatedByInfo", CreatedArgs);
@@ -545,8 +547,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         {
             token.ThrowIfCancellationRequested();
             if (!Volatile.Read(ref job.Active)) return;
-            string? fingerprint = path == null ? null : Convert.ToHexString(SHA256.HashData(
-                JsonSerializer.SerializeToUtf8Bytes(new { Schema = 3, job.Links })));
+            string? fingerprint = path == null ? null : Fingerprint(job.Links);
             Index? index = null;
             if (path != null && File.Exists(path))
             {
@@ -617,6 +618,22 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             job.ClayVoxels.Clear();
             job.Links.Clear();
         }
+    }
+
+    private static string Fingerprint(List<Link> links)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> buffer = stackalloc byte[16];
+        BinaryPrimitives.WriteInt32LittleEndian(buffer, DiskSchema);
+        hash.AppendData(buffer[..4]);
+        foreach (var link in links)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(buffer, (int)link.Section);
+            BinaryPrimitives.WriteInt64LittleEndian(buffer[4..], link.Key);
+            BinaryPrimitives.WriteInt32LittleEndian(buffer[12..], link.Position);
+            hash.AppendData(buffer);
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     private static bool Valid(Index? index, Build job)
