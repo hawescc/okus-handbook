@@ -79,7 +79,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private sealed record Index(Dictionary<long, int[]> Overview, Dictionary<long, int[]> Harvest,
         Dictionary<long, int[]> Processing, Dictionary<long, int[]> Storage, Dictionary<long, int[]> Grid,
         Dictionary<long, int[]> Ingredient, Dictionary<long, int[]> Slideshow);
-    private sealed record DiskIndex(string Fingerprint, Index Data);
+    private sealed record DiskIndex(string Fingerprint, Index Data, int UniqueLinkCount);
     internal sealed record Prepared(ItemStack[] Overview, object? Index = null, long Key = 0,
         ItemStack[]? Harvest = null, ItemStack[]? Processing = null, ItemStack[]? Storage = null,
         OkusGridMatch.Result? Grid = null, int[]? Ingredients = null, OkusGridMatch.StackFacts? Target = null,
@@ -555,7 +555,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 {
                     if (new FileInfo(path).Length <= 16 * 1024 * 1024 &&
                         JsonSerializer.Deserialize<DiskIndex>(File.ReadAllBytes(path)) is { } disk &&
-                        disk.Fingerprint == fingerprint && Valid(disk.Data, job))
+                        disk.Fingerprint == fingerprint && Valid(disk.Data, job, disk.UniqueLinkCount))
                         index = disk.Data;
                 }
                 catch (Exception ex) { mod.Debug($"detail disk cache read skipped: {ex.Message}"); }
@@ -575,7 +575,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 {
                     try
                     {
-                        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new DiskIndex(fingerprint!, index));
+                        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new DiskIndex(fingerprint!, index, CountLinks(index)));
                         lock (diskLock)
                         {
                             if (Volatile.Read(ref job.Active) && json.Length <= 16 * 1024 * 1024)
@@ -636,7 +636,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    private static bool Valid(Index? index, Build job)
+    private static bool Valid(Index? index, Build job, int expectedCount)
     {
         if (index == null) return false;
         int count = 0;
@@ -652,9 +652,20 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                 count += positions.Length;
             }
         }
-        var unique = job.Links.ToHashSet();
-        return count == unique.Count && unique.All(link =>
-            Group(index, link.Section).TryGetValue(link.Key, out var positions) && Array.BinarySearch(positions, link.Position) >= 0);
+        if (count != expectedCount) return false;
+        foreach (var link in job.Links)
+            if (!Group(index, link.Section).TryGetValue(link.Key, out var positions) ||
+                Array.BinarySearch(positions, link.Position) < 0) return false;
+        return true;
+    }
+
+    private static int CountLinks(Index index)
+    {
+        int count = 0;
+        foreach (Section section in Enum.GetValues<Section>())
+            foreach (var positions in Group(index, section).Values)
+                count += positions.Length;
+        return count;
     }
 
     private static Dictionary<long, int[]> Group(Index index, Section section) => section switch
