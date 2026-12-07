@@ -24,9 +24,13 @@ internal sealed class OkusCulling(OkusHandbookSystem mod)
     {
         var api = OkusHandbookSystem.Current?.Api;
         if (api == null || __instance.BoundsPerLine is not { Length: > 0 } lines) return true;
-        var line = lines[0];
-        double top = renderY + line.Y;
-        double bottom = top + Math.Max(line.Height, 1);
+        double top = double.MaxValue, bottom = double.MinValue;
+        foreach (var line in lines)
+        {
+            double lineTop = renderY + line.Y;
+            top = Math.Min(top, lineTop);
+            bottom = Math.Max(bottom, lineTop + Math.Max(line.Height, 1));
+        }
         double height = api.Render.FrameHeight;
         if (top <= height + Margin && bottom >= -Margin) return true;
         OkusHandbookSystem.Current?.Culling?.Skip();
