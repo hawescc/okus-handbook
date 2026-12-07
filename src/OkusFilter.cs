@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using HarmonyLib;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
@@ -13,7 +14,10 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
 {
     private static readonly MethodInfo Target = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.FilterItems), Type.EmptyTypes);
     private static readonly MethodInfo RegexFactory = AccessTools.DeclaredMethod(typeof(GuiDialog), nameof(GuiDialog.RegexFromSearchText), [typeof(string), typeof(bool)]);
-    private static readonly MethodInfo MatchCount = AccessTools.DeclaredMethod(typeof(GuiDialog), nameof(GuiDialog.CountMatches), [typeof(string), typeof(System.Text.RegularExpressions.Regex)]);
+    private static readonly MethodInfo MatchCount = AccessTools.DeclaredMethod(typeof(GuiDialog), nameof(GuiDialog.CountMatches), [typeof(string), typeof(Regex)]);
+    private static readonly object RegexLock = new();
+    private static string? regexSearch;
+    private static Regex? looseRegex, strictRegex;
     private static readonly MethodInfo RenderTarget = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), nameof(GuiDialogHandbook.OnRenderGUI), [typeof(float)]);
     private static readonly AccessTools.FieldRef<GuiDialogHandbook, List<GuiHandbookPage>> Pages = Field<List<GuiHandbookPage>>("allHandbookPages");
     private static readonly AccessTools.FieldRef<GuiDialogHandbook, List<IFlatListItem>> Shown = Field<List<IFlatListItem>>("shownHandbookPages");
@@ -38,6 +42,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         public int SourceCount;
         public string? Locale;
         public readonly List<int> LivePages = [];
+        public readonly Dictionary<Type, bool> LiveTypes = [];
         public readonly List<Entry> Input = [];
         public readonly List<Score> Output = [];
         public CancellationTokenSource? Work;
@@ -352,7 +357,8 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         state.Input.Clear();
         state.Input.EnsureCapacity(source.Count);
         state.LivePages.Clear();
-        Dictionary<Type, bool> liveTypes = [];
+        var liveTypes = state.LiveTypes;
+        liveTypes.Clear();
         foreach (GuiHandbookPage page in source)
         {
             Type type = page.GetType();
@@ -386,12 +392,25 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
         return new Entry(page, pageCategory, false, text.Title ?? "", text.Text ?? "", 1f + page.SearchWeightOffset);
     }
 
+    private static (Regex? Loose, Regex? Strict) SearchRegex(string search, bool baseline)
+    {
+        if (baseline)
+            return (GuiDialog.RegexFromSearchText(search, false), GuiDialog.RegexFromSearchText(search, true));
+        lock (RegexLock)
+        {
+            if (regexSearch == search) return (looseRegex, strictRegex);
+            regexSearch = search;
+            looseRegex = search.Length == 0 ? null : GuiDialog.RegexFromSearchText(search, false);
+            strictRegex = looseRegex == null ? null : GuiDialog.RegexFromSearchText(search, true);
+            return (looseRegex, strictRegex);
+        }
+    }
+
     internal static void Match(List<Entry> input, string search, string? category, int batch, List<Score> output, Func<bool>? cancelled = null, bool baseline = false)
     {
         output.Clear();
         if (cancelled?.Invoke() == true) return;
-        var regex = baseline || search.Length != 0 ? GuiDialog.RegexFromSearchText(search, false) : null;
-        var strict = regex == null ? null : GuiDialog.RegexFromSearchText(search, true);
+        var (regex, strict) = SearchRegex(search, baseline);
         for (int i = 0; i < input.Count;)
         {
             int end = i + Math.Min(batch, input.Count - i);
@@ -408,7 +427,7 @@ internal sealed class OkusFilter(OkusHandbookSystem mod)
                 int exact = baseline ? GuiDialog.CountMatches(entry.Title, strict!) : 0;
                 int text = baseline ? GuiDialog.CountMatches(entry.Text, regex) : regex.Count(entry.Text.AsSpan());
                 if (title == 0 && text == 0) continue;
-                if (!baseline) exact = strict!.Count(entry.Title.AsSpan());
+                if (!baseline && title != 0) exact = strict!.Count(entry.Title.AsSpan());
                 output.Add(new Score(i, exact, title, entry.Title.Length, text, entry.Weight));
             }
             if (cancelled?.Invoke() == true) return;
