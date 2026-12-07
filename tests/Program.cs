@@ -93,6 +93,7 @@ static class Program
                 VerifyInstalledKeyedPatches(mod, modsPath);
             VerifyRepeatedComposeGuard(mod);
             VerifyDetailPatches(mod);
+            VerifyDetailIndexValidation(mod);
             VerifyMealCache(mod);
             VerifyCulling(mod);
             VerifyMealPageCap(mod);
@@ -359,6 +360,36 @@ static class Program
     }
 
     static T Return<T>(T value) => value;
+
+    static void VerifyDetailIndexValidation(Assembly mod)
+    {
+        var detailType = mod.GetType("OkusHandbook.OkusDetail", true)!;
+        var indexType = detailType.GetNestedType("Index", BindingFlags.NonPublic)!;
+        var buildType = detailType.GetNestedType("Build", BindingFlags.NonPublic)!;
+        var linkType = detailType.GetNestedType("Link", BindingFlags.NonPublic)!;
+        var sectionType = detailType.GetNestedType("Section", BindingFlags.NonPublic)!;
+        var valid = detailType.GetMethod("Valid", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Dictionary<long, int[]> None() => new();
+
+        object Index(Dictionary<long, int[]> overview) => Activator.CreateInstance(indexType,
+            [overview, None(), None(), None(), None(), None(), None()])!;
+        var clean = Index(new Dictionary<long, int[]> { [-1L] = [0] });
+        var extra = Index(new Dictionary<long, int[]> { [-1L] = [0, int.MaxValue] });
+
+        var ingredientsType = typeof(System.Collections.Generic.OrderedDictionary<,>).MakeGenericType(
+            typeof(IRecipeIngredientBase), typeof(List<IRecipeBase>));
+        var build = Activator.CreateInstance(buildType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, [Array.Empty<ItemStack>(), new List<GridRecipe>(), Activator.CreateInstance(ingredientsType)!, null, false], null)!;
+        var links = (System.Collections.IList)buildType.GetField("Links",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(build)!;
+        links.Add(Activator.CreateInstance(linkType, [Enum.Parse(sectionType, "Overview"), -1L, 0])!);
+
+        if (valid.Invoke(null, [clean, build]) is not true)
+            throw new Exception("A matching detail index was rejected.");
+        if (valid.Invoke(null, [extra, build]) is not false)
+            throw new Exception("A detail index with an extra position was accepted.");
+        Console.WriteLine("PASS detail index rejects extra positions");
+    }
 
     static void VerifyDetailPatches(Assembly mod)
     {
