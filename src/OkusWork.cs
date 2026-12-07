@@ -37,13 +37,8 @@ internal static class OkusWork
         previous.Cancel();
     }
 
-    public static Task Run(OkusLane lane, Action work) => Run(lane, _ => work(), CancellationToken.None);
-
     public static Task Run(OkusLane lane, Action<CancellationToken> work, CancellationToken token = default) =>
         Run(lane, ct => { work(ct); return true; }, token);
-
-    public static Task<T> Run<T>(OkusLane lane, Func<T> work) =>
-        Run(lane, _ => work(), CancellationToken.None);
 
     public static async Task<T> Run<T>(OkusLane lane, Func<CancellationToken, T> work, CancellationToken token = default)
     {
