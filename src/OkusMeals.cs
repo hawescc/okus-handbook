@@ -24,6 +24,10 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         private List<CookingRecipe>? resolveRecipes;
         private int resolvePosition;
         private volatile bool resolved;
+        private int expected;
+        private volatile bool prepared;
+
+        public bool Ready => resolved && prepared && Volatile.Read(ref disabled) == 0;
 
         public ItemStack[] Stacks { get; } = stacks;
         public int Count => maps.Count;
@@ -52,6 +56,27 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                 token.ThrowIfCancellationRequested();
                 Get(recipe);
             }
+        }
+
+        public void PrepareAll(IEnumerable<CookingRecipe> recipes, CancellationToken token = default)
+        {
+            var unique = new HashSet<CookingRecipe>(ReferenceEqualityComparer.Instance);
+            foreach (var recipe in recipes) if (recipe != null) unique.Add(recipe);
+            expected = unique.Count;
+            prepared = false;
+            Prepare(unique, token);
+            prepared = resolved && ReadyCount(unique) == expected && ReferenceEquals(mod.Detail?.Meals.Current, this);
+        }
+
+        private int ReadyCount(IEnumerable<CookingRecipe> recipes)
+        {
+            int count = 0;
+            foreach (var recipe in recipes)
+            {
+                if (Game(recipe) != null) count++;
+                else if (maps.TryGetValue(recipe, out var lazy) && lazy.IsValueCreated && lazy.Value != null) count++;
+            }
+            return count;
         }
 
         public bool ResolveStep(List<CookingRecipe> recipes, double budgetMs)
@@ -88,6 +113,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
 
         public void Disable()
         {
+            prepared = false;
             Volatile.Write(ref disabled, 1);
             foreach (var pair in published)
                 if (mod.Api != null && ObjectCacheUtil.TryGet<Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>>(mod.Api, pair.Key) is { } current &&
@@ -231,6 +257,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
     private Store? store;
     private long listener;
     public Store? Current => Volatile.Read(ref store);
+    public bool CacheReady => Current is { } store && store.Ready;
 
     public Store Start(ItemStack[] stacks)
     {
@@ -258,7 +285,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         if (mod.Config.MealRecipeCache && OkusDetail.MealCacheAllowed)
             _ = OkusWork.Run(OkusLane.Background, ct =>
             {
-                try { store.Prepare(recipes, ct); }
+                try { store.PrepareAll(recipes, ct); }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { mod.Debug($"meal prewarm skipped: {ex.Message}"); }
             });

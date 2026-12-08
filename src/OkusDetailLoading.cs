@@ -469,7 +469,10 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         var owner = Owner;
         if (owner is not { enabled: true, synchronousFallback: false, composing: GuiDialogSurvivalHandbook dialog }
             || !ReferenceEquals(ActivePage(dialog), __instance) || __instance.GetType() != MealPage
-            || allstacks == null || MealText == null || !Safe(MealText, MealIngredients, MealNutrition, MealHeading))
+            || allstacks == null || OkusHandbookSystem.Current?.Detail is not { } detail
+            || detail.Meals.Current?.Stacks is not { } cached || !ReferenceEquals(cached, allstacks)
+            || !detail.Meals.CacheReady
+            || MealText == null || !Safe(MealText, MealIngredients, MealNutrition, MealHeading))
             return true;
 
         if (owner.mealPending is { } pending && ReferenceEquals(pending.Page, __instance) &&
@@ -709,12 +712,17 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         dialog.ReloadPage();
     }
 
+    private static bool AsyncSections(OkusHandbookSystem mod, ItemStack[] stacks) =>
+        mod.Config.AsyncDetailSections && mod.Detail is { } detail &&
+        detail.Meals.CacheReady && ReferenceEquals(detail.Meals.Current?.Stacks, stacks);
+
     private IEnumerable<string> Generate(Pending job, ItemStack[] candidates)
     {
         var api = job.Api;
         var stack = job.Target;
         var components = job.Components;
         var stacks = job.Stacks;
+        bool asyncSections = AsyncSections(mod, stacks);
         var open = job.Open;
         var containers = job.Containers;
         var fuels = job.Fuels;
@@ -763,7 +771,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         yield return "processing";
         haveText = Test(Processor, api, stacks, open, stack, components, top, bottom, containers, fuels, molds, anvils, haveText);
         yield return "processors";
-        if (mod.Config.AsyncDetailSections)
+        if (asyncSections)
         {
             job.IngredientWork ??= StartIngredient(job, api, stacks, open, stack, top, containers, fuels, molds, haveText);
             while (!job.IngredientWork.IsCompleted) yield return "ingredient recipes";
@@ -781,7 +789,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
         yield return "ingredient recipes";
 
-        if (mod.Config.AsyncDetailSections)
+        if (asyncSections)
         {
             job.CreatedWork ??= StartCreated(job, api, stacks, open, stack, top, containers, fuels, molds, anvils, haveText);
             while (!job.CreatedWork.IsCompleted) yield return "creation recipes";

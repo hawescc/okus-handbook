@@ -105,6 +105,7 @@ static class Program
             VerifyDetailPatches(mod);
             VerifyDetailIndexValidation(mod);
             VerifyMealWorkerSafety(mod);
+            VerifyMealCoverageGate(mod);
             VerifyMealCache(mod);
             VerifyCulling(mod);
             VerifyMealPageCap(mod);
@@ -347,6 +348,41 @@ static class Program
         }
         finally { harmony.UnpatchAll("okushandbook-meal-worker-test"); }
         Console.WriteLine("PASS meal builds do not resolve on workers and resolution runs on the caller thread");
+    }
+
+    static void VerifyMealCoverageGate(Assembly mod)
+    {
+        var system = new OkusHandbook.OkusHandbookSystem();
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var config = systemType.GetProperty("Config", flags)!.GetValue(system)!;
+        config.GetType().GetProperty("AsyncDetailSections")!.SetValue(config, true);
+        var detailType = mod.GetType("OkusHandbook.OkusDetail", true)!;
+        var detail = Activator.CreateInstance(detailType, [system])!;
+        systemType.GetProperty("Detail", flags)!.SetValue(system, detail);
+        var meals = detailType.GetProperty("Meals", flags)!.GetValue(detail)!;
+        var stacks = Array.Empty<ItemStack>();
+        var store = meals.GetType().GetMethod("Start")!.Invoke(meals, [stacks])!;
+        var storeType = store.GetType();
+        void Set(string name, object value) => storeType.GetField(name, flags)!.SetValue(store, value);
+        Set("resolved", true);
+        Set("prepared", true);
+        Set("disabled", 0);
+
+        var gate = mod.GetType("OkusHandbook.OkusDetailLoading", true)!
+            .GetMethod("AsyncSections", BindingFlags.Static | BindingFlags.NonPublic)!;
+        bool Async(ItemStack[] value) => (bool)gate.Invoke(null, [system, value])!;
+        if (!Async(stacks)) throw new Exception("ready meal cache did not permit worker sections");
+        if (Async(new ItemStack[1])) throw new Exception("worker routing ignored the stack snapshot");
+        Set("prepared", false);
+        if (Async(stacks)) throw new Exception("unready meal cache still permitted worker sections");
+
+        var prepareAll = storeType.GetMethod("PrepareAll", flags)!;
+        prepareAll.Invoke(store, [new List<CookingRecipe> { new() }, CancellationToken.None]);
+        if ((bool)storeType.GetProperty("Ready")!.GetValue(store)!)
+            throw new Exception("meal cache became ready without a table");
+        if (Async(stacks)) throw new Exception("generator miss did not force client-thread sections");
+        Console.WriteLine("PASS meal generator misses keep sections on the client thread");
     }
 
     static void VerifyMealCache(Assembly mod)
