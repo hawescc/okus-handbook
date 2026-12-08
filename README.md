@@ -6,6 +6,12 @@ Client-side handbook performance mod for Vintage Story **1.22.7**.
 
 Okus moves expensive handbook work off the client thread, publishes pages while the handbook loads, and keeps vanilla matching and final rendering in place.
 
+## Changes in 1.1.2
+
+- Kept recipe-heavy pages loading in the background when meal or pie caching is unavailable
+- Capped oversized recipe and ingredient lists with clickable `+N more entries`
+- Fixed detail loading stalling while paused, search missing newly added pages, and culling clipping at viewport edges
+
 ### Search
 
 - Matches and sorts handbook search results on a worker, separate from detail generation
