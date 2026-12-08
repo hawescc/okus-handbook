@@ -378,6 +378,10 @@ static class Program
         bool Async(ItemStack[] value) => (bool)gate.Invoke(null, [system, value])!;
         if (!Async(stacks)) throw new Exception("installed meal hooks did not permit worker sections");
         if (!Async(new ItemStack[1])) throw new Exception("worker routing was wrongly tied to cache readiness");
+        var hooksField = detailType.GetField("MealHooksInstalled", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        hooksField.SetValue(null, false);
+        if (Async(stacks)) throw new Exception("missing meal guards still permitted worker sections");
+        hooksField.SetValue(null, true);
         var pieArgs = (Type[])detailType.GetField("PieArgs", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         var pie = AccessTools.DeclaredMethod(typeof(BlockPie), "GenerateRandomPie", pieArgs);
         var foreign = new Harmony("okushandbook-pie-gate");
@@ -385,8 +389,8 @@ static class Program
         {
             foreign.Patch(pie, prefix: new HarmonyMethod(typeof(Program).GetMethod(
                 nameof(DummyPrefix), BindingFlags.Static | BindingFlags.NonPublic)!));
-            if (Async(stacks))
-                throw new Exception("foreign pie generator patch still permitted worker sections");
+            if (!Async(stacks))
+                throw new Exception("foreign pie generator patch disabled worker routing");
         }
         finally { foreign.UnpatchAll("okushandbook-pie-gate"); }
 
@@ -395,7 +399,7 @@ static class Program
         if ((bool)storeType.GetProperty("Ready")!.GetValue(store)!)
             throw new Exception("meal cache became ready without a table");
         if (!Async(stacks)) throw new Exception("cache readiness still disabled worker sections");
-        Console.WriteLine("PASS meal workers stay enabled without cache readiness and disable on foreign pie patches");
+        Console.WriteLine("PASS meal workers stay enabled without cache readiness and with foreign pie patches");
     }
 
     static void VerifyMealWorkerMissAborts(Assembly mod)

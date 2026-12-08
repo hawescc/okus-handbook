@@ -57,7 +57,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     internal static bool MealCacheAllowed => MealGenerator != null && !OkusHandbookSystem.HasForeignPatches(MealGenerator);
     internal static bool PieCacheAllowed => PieGenerator != null && !OkusHandbookSystem.HasForeignPatches(PieGenerator);
     internal static bool MealHooksInstalled;
-    internal static bool MealWorkersAllowed => MealHooksInstalled && MealCacheAllowed && PieCacheAllowed;
+    internal static bool MealWorkersAllowed => MealHooksInstalled;
     internal static string MealStatus()
     {
         if (MealGenerator == null) return "off - game method missing";
@@ -193,10 +193,11 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         mod.Patch(Behavior, "addStorableInfo", StorageArgs, hooks, nameof(StoragePrefix));
         mod.Patch(Behavior, "addStoredInInfo", StorageArgs, hooks, nameof(StoredPrefix));
         mod.Patch(typeof(SlideshowGridRecipeTextComponent), "MatchIngredients", SlideshowArgs, hooks, nameof(SlideshowPrefix));
-        bool mealHook = false, pieHook = false;
-        if (mod.Config.MealRecipeCache && MealCacheAllowed)
+        bool mealHook = MealGenerator == null;
+        bool pieHook = PieGenerator == null;
+        if (MealGenerator != null)
             mealHook = mod.Patch(typeof(CookingRecipe), "GenerateRandomMeal", MealArgs, hooks, nameof(MealCachePrefix), priority: Priority.First);
-        if (mod.Config.MealRecipeCache && PieCacheAllowed)
+        if (PieGenerator != null)
             pieHook = mod.Patch(typeof(BlockPie), "GenerateRandomPie", PieArgs, hooks, nameof(PieCachePrefix), priority: Priority.First);
         MealHooksInstalled = mealHook && pieHook;
         mod.Patch(typeof(ModSystemSurvivalHandbook), "Event_LevelFinalize", [], hooks, postfix: nameof(Warmup));
