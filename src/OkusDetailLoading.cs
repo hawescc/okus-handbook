@@ -474,7 +474,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             || !ReferenceEquals(ActivePage(dialog), __instance) || __instance.GetType() != MealPage
             || allstacks == null || detail == null
             || detail.Meals.Current?.Stacks is not { } cached || !ReferenceEquals(cached, allstacks)
-            || !detail.Meals.CacheReady
+            || !detail.Meals.CacheReady || !OkusDetail.MealWorkersAllowed
             || MealText == null || !Safe(MealText, MealIngredients, MealNutrition, MealHeading))
             return true;
         if (detail.Meals.Snapshot() is not { } mealSnapshot) return true;
@@ -731,7 +731,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     }
 
     private static bool AsyncSections(OkusHandbookSystem mod, ItemStack[] stacks) =>
-        mod.Config.AsyncDetailSections && mod.Detail is { } detail &&
+        mod.Config.AsyncDetailSections && OkusDetail.MealWorkersAllowed && mod.Detail is { } detail &&
         detail.Meals.CacheReady && ReferenceEquals(detail.Meals.Current?.Stacks, stacks);
 
     private IEnumerable<string> Generate(Pending job, ItemStack[] candidates)

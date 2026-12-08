@@ -375,6 +375,17 @@ static class Program
         bool Async(ItemStack[] value) => (bool)gate.Invoke(null, [system, value])!;
         if (!Async(stacks)) throw new Exception("ready meal cache did not permit worker sections");
         if (Async(new ItemStack[1])) throw new Exception("worker routing ignored the stack snapshot");
+        var pieArgs = (Type[])detailType.GetField("PieArgs", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var pie = AccessTools.DeclaredMethod(typeof(BlockPie), "GenerateRandomPie", pieArgs);
+        var foreign = new Harmony("okushandbook-pie-gate");
+        try
+        {
+            foreign.Patch(pie, prefix: new HarmonyMethod(typeof(Program).GetMethod(
+                nameof(DummyPrefix), BindingFlags.Static | BindingFlags.NonPublic)!));
+            if (Async(stacks))
+                throw new Exception("foreign pie generator patch still permitted worker sections");
+        }
+        finally { foreign.UnpatchAll("okushandbook-pie-gate"); }
         Set("prepared", false);
         if (Async(stacks)) throw new Exception("unready meal cache still permitted worker sections");
 
@@ -383,7 +394,7 @@ static class Program
         if ((bool)storeType.GetProperty("Ready")!.GetValue(store)!)
             throw new Exception("meal cache became ready without a table");
         if (Async(stacks)) throw new Exception("generator miss did not force client-thread sections");
-        Console.WriteLine("PASS meal generator misses keep sections on the client thread");
+        Console.WriteLine("PASS meal and pie generator misses keep sections on the client thread");
     }
 
     static void VerifyMealSnapshotIsolation(Assembly mod)
@@ -405,6 +416,11 @@ static class Program
             prefix.Invoke(null, args);
             if (!ReferenceEquals(args[2], table))
                 throw new Exception("worker meal prefix ignored the immutable snapshot");
+            var pie = detailType.GetMethod("PieCachePrefix", BindingFlags.Static | BindingFlags.NonPublic)!;
+            object?[] pieArgs = [recipe, null];
+            pie.Invoke(null, pieArgs);
+            if (!ReferenceEquals(pieArgs[1], table))
+                throw new Exception("worker pie prefix ignored the immutable snapshot");
             object?[] missing = [new CookingRecipe(), Array.Empty<ItemStack>(), null];
             try
             {
@@ -414,7 +430,16 @@ static class Program
             catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException)
             {
             }
-            Console.WriteLine("PASS meal snapshots isolate worker sections from live cache changes");
+            object?[] pieMissing = [new CookingRecipe(), null];
+            try
+            {
+                pie.Invoke(null, pieMissing);
+                throw new Exception("missing pie snapshot table was allowed through");
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException)
+            {
+            }
+            Console.WriteLine("PASS meal and pie snapshots isolate worker sections from live cache changes");
         }
         finally { use.Dispose(); }
     }
@@ -494,9 +519,17 @@ static class Program
             var harmony = new Harmony("okushandbook-meal-test");
             try
             {
+                var piePrefix = AccessTools.DeclaredMethod(detailType, "PieCachePrefix")!;
+                var pieArgs = (Type[])detailType.GetField("PieArgs", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+                var pieGenerator = AccessTools.DeclaredMethod(typeof(BlockPie), "GenerateRandomPie", pieArgs);
+                if (pieGenerator == null)
+                    throw new Exception("pie generator signature no longer matches the patch arguments");
                 harmony.Patch(generator, prefix: new HarmonyMethod(prefix));
+                harmony.Patch(pieGenerator, prefix: new HarmonyMethod(piePrefix));
                 if (!Harmony.GetPatchInfo(generator).Prefixes.Any(patch => patch.PatchMethod == prefix))
                     throw new Exception("meal cache prefix did not attach to GenerateRandomMeal");
+                if (!(Harmony.GetPatchInfo(pieGenerator)?.Prefixes.Any(patch => patch.PatchMethod == piePrefix) ?? false))
+                    throw new Exception("pie cache prefix did not attach to GenerateRandomPie");
             }
             finally { harmony.UnpatchAll("okushandbook-meal-test"); }
             Console.WriteLine("PASS meal tables are reusable and never block the client thread");
