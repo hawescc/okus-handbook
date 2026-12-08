@@ -423,6 +423,27 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
         if (inline == InlineResult.Failed)
         {
+            if (owner.ResetForSync(owner.pending))
+            {
+                var retry = owner.TryCompleteNow(owner.pending);
+                if (retry == InlineResult.Done)
+                {
+                    var done = owner.pending;
+                    owner.pending = null;
+                    done.Steps?.Dispose();
+                    OkusTextureDeferral.Discard(done.Textures);
+                    done.Components.Clear();
+                    owner.completed++;
+                    owner.MarkScrollReady(page);
+                    __result = done.Result!;
+                    return false;
+                }
+                if (retry == InlineResult.Pending)
+                {
+                    __result = Loading(capi);
+                    return false;
+                }
+            }
             owner.Cancel();
             return true;
         }
@@ -868,7 +889,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         bool Test(MethodInfo method, params object?[] values) => (bool)method.Invoke(job.Behavior, values)!;
     }
 
-    private bool RetrySync(Pending request)
+    private bool ResetForSync(Pending request)
     {
         try
         {
@@ -885,13 +906,27 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             request.Components.Clear();
             request.Result = null;
             request.ForceSync = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            mod.Debug("detail sync retry setup failed: " + ex.Message);
+            return false;
+        }
+    }
+
+    private bool RetrySync(Pending request)
+    {
+        if (!ResetForSync(request)) return false;
+        try
+        {
             pending = request;
             request.Dialog.ReloadPage();
             return true;
         }
         catch (Exception ex)
         {
-            mod.Debug("detail sync retry setup failed: " + ex.Message);
+            mod.Debug("detail sync retry reload failed: " + ex.Message);
             return false;
         }
     }
