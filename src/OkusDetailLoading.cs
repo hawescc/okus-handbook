@@ -578,7 +578,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private void MealFallback(PendingMeal meal, string stage, Exception error)
     {
         CancelMeal();
-        mod.Api.Logger.Error($"[Okus Handbook] {stage}; using vanilla: " + error);
+        if (error is OkusMealMissException) mod.Debug($"{stage}; using vanilla");
+        else mod.Api.Logger.Error($"[Okus Handbook] {stage}; using vanilla: " + error);
         synchronousFallback = true;
         try { meal.Dialog.ReloadPage(); }
         catch (Exception reload) { mod.Api.Logger.Error("[Okus Handbook] meal recipe fallback failed: " + reload); }
@@ -641,7 +642,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         catch (Exception ex)
         {
             Cancel();
-            mod.Api.Logger.Error("[Okus Handbook] incremental detail loading failed; using vanilla: " + ex);
+            if (ex is OkusMealMissException) mod.Debug("detail section aborted to the client thread: " + ex.Message);
+            else mod.Api.Logger.Error("[Okus Handbook] incremental detail loading failed; using vanilla: " + ex);
             synchronousFallback = true;
             try { request.Dialog.ReloadPage(); }
             finally { synchronousFallback = false; }
@@ -670,10 +672,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             return new IngredientBulk(Cap(components, api, job, hidden), hidden, after);
         }
         var snapshot = mod.Detail?.Meals.Snapshot();
-        if (snapshot == null) return Task.FromResult(Build());
         return OkusWork.Run(OkusLane.Interactive, _ =>
         {
-            using var meal = OkusMealSnapshot.Use(snapshot);
+            using var meal = snapshot is { } known ? OkusMealSnapshot.Use(known) : null;
             using var own = OkusTextureDeferral.Own(job.Textures);
             return Build();
         }, job.Cancellation.Token);
@@ -692,10 +693,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             return new CreatedBulk(Cap(components, api, job, hidden), hidden, after);
         }
         var snapshot = mod.Detail?.Meals.Snapshot();
-        if (snapshot == null) return Task.FromResult(Build());
         return OkusWork.Run(OkusLane.Interactive, _ =>
         {
-            using var meal = OkusMealSnapshot.Use(snapshot);
+            using var meal = snapshot is { } known ? OkusMealSnapshot.Use(known) : null;
             using var own = OkusTextureDeferral.Own(job.Textures);
             return Build();
         }, job.Cancellation.Token);
@@ -731,8 +731,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     }
 
     private static bool AsyncSections(OkusHandbookSystem mod, ItemStack[] stacks) =>
-        mod.Config.AsyncDetailSections && OkusDetail.MealWorkersAllowed && mod.Detail is { } detail &&
-        detail.Meals.CacheReady && ReferenceEquals(detail.Meals.Current?.Stacks, stacks);
+        mod.Config.AsyncDetailSections && OkusDetail.MealWorkersAllowed && mod.Detail is { };
 
     private IEnumerable<string> Generate(Pending job, ItemStack[] candidates)
     {

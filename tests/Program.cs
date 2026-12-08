@@ -106,6 +106,7 @@ static class Program
             VerifyDetailIndexValidation(mod);
             VerifyMealWorkerSafety(mod);
             VerifyMealCoverageGate(mod);
+            VerifyMealWorkerMissAborts(mod);
             VerifyMealSnapshotIsolation(mod);
             VerifyMealCache(mod);
             VerifyCulling(mod);
@@ -367,14 +368,16 @@ static class Program
         var storeType = store.GetType();
         void Set(string name, object value) => storeType.GetField(name, flags)!.SetValue(store, value);
         Set("resolved", true);
-        Set("prepared", true);
+        Set("prepared", false);
         Set("disabled", 0);
+        detailType.GetField("MealHooksInstalled", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(null, true);
 
         var gate = mod.GetType("OkusHandbook.OkusDetailLoading", true)!
             .GetMethod("AsyncSections", BindingFlags.Static | BindingFlags.NonPublic)!;
         bool Async(ItemStack[] value) => (bool)gate.Invoke(null, [system, value])!;
-        if (!Async(stacks)) throw new Exception("ready meal cache did not permit worker sections");
-        if (Async(new ItemStack[1])) throw new Exception("worker routing ignored the stack snapshot");
+        if (!Async(stacks)) throw new Exception("installed meal hooks did not permit worker sections");
+        if (!Async(new ItemStack[1])) throw new Exception("worker routing was wrongly tied to cache readiness");
         var pieArgs = (Type[])detailType.GetField("PieArgs", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         var pie = AccessTools.DeclaredMethod(typeof(BlockPie), "GenerateRandomPie", pieArgs);
         var foreign = new Harmony("okushandbook-pie-gate");
@@ -386,15 +389,53 @@ static class Program
                 throw new Exception("foreign pie generator patch still permitted worker sections");
         }
         finally { foreign.UnpatchAll("okushandbook-pie-gate"); }
-        Set("prepared", false);
-        if (Async(stacks)) throw new Exception("unready meal cache still permitted worker sections");
 
         var prepareAll = storeType.GetMethod("PrepareAll", flags)!;
         prepareAll.Invoke(store, [new List<CookingRecipe> { new() }, CancellationToken.None]);
         if ((bool)storeType.GetProperty("Ready")!.GetValue(store)!)
             throw new Exception("meal cache became ready without a table");
-        if (Async(stacks)) throw new Exception("generator miss did not force client-thread sections");
-        Console.WriteLine("PASS meal and pie generator misses keep sections on the client thread");
+        if (!Async(stacks)) throw new Exception("cache readiness still disabled worker sections");
+        Console.WriteLine("PASS meal workers stay enabled without cache readiness and disable on foreign pie patches");
+    }
+
+    static void VerifyMealWorkerMissAborts(Assembly mod)
+    {
+        var detailType = mod.GetType("OkusHandbook.OkusDetail", true)!;
+        var meal = detailType.GetMethod("MealCachePrefix", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var pie = detailType.GetMethod("PieCachePrefix", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var current = systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        object? previous = current.GetValue(null);
+        int mainThread = RuntimeEnv.MainThreadId;
+        RuntimeEnv.MainThreadId = -1;
+        current.SetValue(null, new OkusHandbook.OkusHandbookSystem());
+        try
+        {
+            object?[] mealArgs = [new CookingRecipe(), Array.Empty<ItemStack>(), null];
+            try
+            {
+                meal.Invoke(null, mealArgs);
+                throw new Exception("worker meal miss did not abort");
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException?.GetType().Name == "OkusMealMissException")
+            {
+            }
+            object?[] pieArgs = [new CookingRecipe(), null];
+            try
+            {
+                pie.Invoke(null, pieArgs);
+                throw new Exception("worker pie miss did not abort");
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException?.GetType().Name == "OkusMealMissException")
+            {
+            }
+            Console.WriteLine("PASS worker meal and pie misses abort to the client thread");
+        }
+        finally
+        {
+            current.SetValue(null, previous);
+            RuntimeEnv.MainThreadId = mainThread;
+        }
     }
 
     static void VerifyMealSnapshotIsolation(Assembly mod)
@@ -427,7 +468,7 @@ static class Program
                 prefix.Invoke(null, missing);
                 throw new Exception("missing snapshot table was allowed through");
             }
-            catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException)
+            catch (TargetInvocationException ex) when (ex.InnerException?.GetType().Name == "OkusMealMissException")
             {
             }
             object?[] pieMissing = [new CookingRecipe(), null];
@@ -436,7 +477,7 @@ static class Program
                 pie.Invoke(null, pieMissing);
                 throw new Exception("missing pie snapshot table was allowed through");
             }
-            catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException)
+            catch (TargetInvocationException ex) when (ex.InnerException?.GetType().Name == "OkusMealMissException")
             {
             }
             Console.WriteLine("PASS meal and pie snapshots isolate worker sections from live cache changes");
@@ -471,6 +512,8 @@ static class Program
             .SetValue(null, system);
         systemType.GetProperty("Detail", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
             .SetValue(system, detail);
+        int mainThread = RuntimeEnv.MainThreadId;
+        RuntimeEnv.MainThreadId = Environment.CurrentManagedThreadId;
         try
         {
             if (mealsType.GetProperty("Current")!.GetValue(meals) != store)
@@ -537,6 +580,7 @@ static class Program
         finally
         {
             systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(null, null);
+            RuntimeEnv.MainThreadId = mainThread;
         }
     }
 

@@ -27,6 +27,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         private int expected;
         private volatile bool prepared;
         private OkusMealSnapshot? snapshot;
+        private volatile bool snapshotFailed;
 
         public bool Ready => resolved && prepared && Volatile.Read(ref disabled) == 0;
 
@@ -66,6 +67,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
             expected = unique.Count;
             prepared = false;
             snapshot = null;
+            snapshotFailed = false;
             Prepare(unique, token);
             prepared = resolved && ReadyCount(unique) == expected && ReferenceEquals(mod.Detail?.Meals.Current, this);
         }
@@ -83,22 +85,35 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
 
         public OkusMealSnapshot? Snapshot()
         {
-            if (!Ready || mod.Api == null) return null;
+            if (!Ready || mod.Api == null || snapshotFailed) return null;
             if (snapshot != null) return snapshot;
-            var recipes = new HashSet<CookingRecipe>(ReferenceEqualityComparer.Instance);
-            foreach (var recipe in mod.Api.GetCookingRecipes()) if (recipe != null) recipes.Add(recipe);
-            if (ObjectCacheUtil.TryGet<CookingRecipe[]>(mod.Api, "handbookpierecipes") is { } pies)
-                foreach (var pie in pies) if (pie != null) recipes.Add(pie);
-            var tables = new Dictionary<CookingRecipe, Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>>(
-                ReferenceEqualityComparer.Instance);
-            foreach (var recipe in recipes)
+            try
             {
-                var table = Game(recipe);
-                if (table == null && maps.TryGetValue(recipe, out var lazy) && lazy.IsValueCreated) table = lazy.Value;
-                if (table == null) return null;
-                tables[recipe] = table;
+                var recipes = new HashSet<CookingRecipe>(ReferenceEqualityComparer.Instance);
+                foreach (var recipe in mod.Api.GetCookingRecipes()) if (recipe != null) recipes.Add(recipe);
+                if (ObjectCacheUtil.TryGet<CookingRecipe[]>(mod.Api, "handbookpierecipes") is { } pies)
+                    foreach (var pie in pies) if (pie != null) recipes.Add(pie);
+                var tables = new Dictionary<CookingRecipe, Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>>(
+                    ReferenceEqualityComparer.Instance);
+                foreach (var recipe in recipes)
+                {
+                    var table = Game(recipe);
+                    if (table == null && maps.TryGetValue(recipe, out var lazy) && lazy.IsValueCreated) table = lazy.Value;
+                    if (table == null)
+                    {
+                        snapshotFailed = true;
+                        return null;
+                    }
+                    tables[recipe] = table;
+                }
+                return snapshot = new OkusMealSnapshot(tables);
             }
-            return snapshot = new OkusMealSnapshot(tables);
+            catch (Exception ex)
+            {
+                snapshotFailed = true;
+                mod.Debug($"meal snapshot unavailable: {ex.Message}");
+                return null;
+            }
         }
 
         public bool ResolveStep(List<CookingRecipe> recipes, double budgetMs)
@@ -137,6 +152,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         {
             prepared = false;
             snapshot = null;
+            snapshotFailed = false;
             Volatile.Write(ref disabled, 1);
             foreach (var pair in published)
                 if (mod.Api != null && ObjectCacheUtil.TryGet<Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>>(mod.Api, pair.Key) is { } current &&
@@ -349,6 +365,8 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         ? $"meal tables {current.Count:N0} prepared, {current.Built:N0} builds ({current.BuildMs:F1} ms)"
         : "meal tables off";
 }
+
+internal sealed class OkusMealMissException(string message) : Exception(message);
 
 internal sealed class OkusMealSnapshot
 {

@@ -56,13 +56,15 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private static readonly MethodInfo? PieGenerator = AccessTools.DeclaredMethod(typeof(BlockPie), "GenerateRandomPie", PieArgs);
     internal static bool MealCacheAllowed => MealGenerator != null && !OkusHandbookSystem.HasForeignPatches(MealGenerator);
     internal static bool PieCacheAllowed => PieGenerator != null && !OkusHandbookSystem.HasForeignPatches(PieGenerator);
-    internal static bool MealWorkersAllowed => MealCacheAllowed && PieCacheAllowed;
+    internal static bool MealHooksInstalled;
+    internal static bool MealWorkersAllowed => MealHooksInstalled && MealCacheAllowed && PieCacheAllowed;
     internal static string MealStatus()
     {
         if (MealGenerator == null) return "off - game method missing";
         if (!MealCacheAllowed) return $"off - {OkusHandbookSystem.ForeignOwners(MealGenerator)} patches GenerateRandomMeal";
         if (PieGenerator == null) return "on (pie cache off - game method missing)";
         if (!PieCacheAllowed) return $"on (pie cache off - {OkusHandbookSystem.ForeignOwners(PieGenerator)} patches GenerateRandomPie)";
+        if (!MealHooksInstalled) return "on (workers off - patch install failed)";
         return "on";
     }
     private static readonly MethodInfo Satisfies = AccessTools.DeclaredMethod(typeof(CollectibleObject), nameof(CollectibleObject.Satisfies), [typeof(ItemStack), typeof(ItemStack)]);
@@ -191,10 +193,12 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         mod.Patch(Behavior, "addStorableInfo", StorageArgs, hooks, nameof(StoragePrefix));
         mod.Patch(Behavior, "addStoredInInfo", StorageArgs, hooks, nameof(StoredPrefix));
         mod.Patch(typeof(SlideshowGridRecipeTextComponent), "MatchIngredients", SlideshowArgs, hooks, nameof(SlideshowPrefix));
+        bool mealHook = false, pieHook = false;
         if (mod.Config.MealRecipeCache && MealCacheAllowed)
-            mod.Patch(typeof(CookingRecipe), "GenerateRandomMeal", MealArgs, hooks, nameof(MealCachePrefix), priority: Priority.First);
+            mealHook = mod.Patch(typeof(CookingRecipe), "GenerateRandomMeal", MealArgs, hooks, nameof(MealCachePrefix), priority: Priority.First);
         if (mod.Config.MealRecipeCache && PieCacheAllowed)
-            mod.Patch(typeof(BlockPie), "GenerateRandomPie", PieArgs, hooks, nameof(PieCachePrefix), priority: Priority.First);
+            pieHook = mod.Patch(typeof(BlockPie), "GenerateRandomPie", PieArgs, hooks, nameof(PieCachePrefix), priority: Priority.First);
+        MealHooksInstalled = mealHook && pieHook;
         mod.Patch(typeof(ModSystemSurvivalHandbook), "Event_LevelFinalize", [], hooks, postfix: nameof(Warmup));
         mod.Patch(typeof(GuiDialogHandbook), "loadEntries", [], hooks, postfix: nameof(Reload));
     }
@@ -1013,21 +1017,34 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         if (OkusMealSnapshot.Current is { } snapshot)
         {
             if (!MealCacheAllowed)
-                throw new InvalidOperationException("meal cache became incompatible during a worker section");
+                throw new OkusMealMissException("meal cache became incompatible during a worker section");
             if (snapshot.TryGet(__instance) is { } known)
             {
                 cachedValidStacksByIngredient = known;
                 return;
             }
-            throw new InvalidOperationException("meal cache coverage was lost during a worker section");
+            throw new OkusMealMissException("meal cache coverage was lost during a worker section");
         }
+        bool onMain = OkusHandbookSystem.Current?.OnMainThread == true;
         if (!MealCacheAllowed)
         {
+            if (!onMain) throw new OkusMealMissException("meal cache unavailable on a worker");
             Owner?.Meals.Disable();
             return;
         }
         if (cachedValidStacksByIngredient != null) return;
         var store = Owner?.Meals.Current;
+        if (!onMain)
+        {
+            if (store == null || !ReferenceEquals(store.Stacks, allstacks))
+                throw new OkusMealMissException("meal cache miss on a worker");
+            if (store.TryGet(__instance) is { } workerTable)
+            {
+                cachedValidStacksByIngredient = workerTable;
+                return;
+            }
+            throw new OkusMealMissException("meal cache miss on a worker");
+        }
         if (store == null || !ReferenceEquals(store.Stacks, allstacks)) return;
         if (store.TryGet(__instance) is { } table) cachedValidStacksByIngredient = table;
     }
@@ -1038,22 +1055,38 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         if (OkusMealSnapshot.Current is { } snapshot)
         {
             if (!PieCacheAllowed)
-                throw new InvalidOperationException("pie cache became incompatible during a worker section");
+                throw new OkusMealMissException("pie cache became incompatible during a worker section");
             if (snapshot.TryGet(recipe) is { } known)
             {
                 cachedValidStacksByIngredient = known;
                 return;
             }
-            throw new InvalidOperationException("pie cache coverage was lost during a worker section");
+            throw new OkusMealMissException("pie cache coverage was lost during a worker section");
         }
+        bool onMain = OkusHandbookSystem.Current?.OnMainThread == true;
         if (!PieCacheAllowed)
         {
+            if (!onMain) throw new OkusMealMissException("pie cache unavailable on a worker");
             Owner?.Meals.Disable();
             return;
         }
         if (cachedValidStacksByIngredient != null) return;
         var store = Owner?.Meals.Current;
         var api = OkusHandbookSystem.Current?.Api;
+        if (!onMain)
+        {
+            if (store == null || api == null)
+                throw new OkusMealMissException("pie cache miss on a worker");
+            var handbook = ObjectCacheUtil.TryGet<ItemStack[]>(api, "handbookallstacks");
+            if (handbook == null || !ReferenceEquals(store.Stacks, handbook))
+                throw new OkusMealMissException("pie cache miss on a worker");
+            if (store.TryGet(recipe) is { } workerTable)
+            {
+                cachedValidStacksByIngredient = workerTable;
+                return;
+            }
+            throw new OkusMealMissException("pie cache miss on a worker");
+        }
         if (store == null || api == null) return;
         var stacks = ObjectCacheUtil.TryGet<ItemStack[]>(api, "handbookallstacks");
         if (stacks == null || !ReferenceEquals(store.Stacks, stacks)) return;
