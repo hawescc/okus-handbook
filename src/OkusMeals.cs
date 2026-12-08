@@ -26,6 +26,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         private volatile bool resolved;
         private int expected;
         private volatile bool prepared;
+        private OkusMealSnapshot? snapshot;
 
         public bool Ready => resolved && prepared && Volatile.Read(ref disabled) == 0;
 
@@ -64,6 +65,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
             foreach (var recipe in recipes) if (recipe != null) unique.Add(recipe);
             expected = unique.Count;
             prepared = false;
+            snapshot = null;
             Prepare(unique, token);
             prepared = resolved && ReadyCount(unique) == expected && ReferenceEquals(mod.Detail?.Meals.Current, this);
         }
@@ -77,6 +79,26 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                 else if (maps.TryGetValue(recipe, out var lazy) && lazy.IsValueCreated && lazy.Value != null) count++;
             }
             return count;
+        }
+
+        public OkusMealSnapshot? Snapshot()
+        {
+            if (!Ready || mod.Api == null) return null;
+            if (snapshot != null) return snapshot;
+            var recipes = new HashSet<CookingRecipe>(ReferenceEqualityComparer.Instance);
+            foreach (var recipe in mod.Api.GetCookingRecipes()) if (recipe != null) recipes.Add(recipe);
+            if (ObjectCacheUtil.TryGet<CookingRecipe[]>(mod.Api, "handbookpierecipes") is { } pies)
+                foreach (var pie in pies) if (pie != null) recipes.Add(pie);
+            var tables = new Dictionary<CookingRecipe, Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>>(
+                ReferenceEqualityComparer.Instance);
+            foreach (var recipe in recipes)
+            {
+                var table = Game(recipe);
+                if (table == null && maps.TryGetValue(recipe, out var lazy) && lazy.IsValueCreated) table = lazy.Value;
+                if (table == null) return null;
+                tables[recipe] = table;
+            }
+            return snapshot = new OkusMealSnapshot(tables);
         }
 
         public bool ResolveStep(List<CookingRecipe> recipes, double budgetMs)
@@ -114,6 +136,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         public void Disable()
         {
             prepared = false;
+            snapshot = null;
             Volatile.Write(ref disabled, 1);
             foreach (var pair in published)
                 if (mod.Api != null && ObjectCacheUtil.TryGet<Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>>(mod.Api, pair.Key) is { } current &&
@@ -258,6 +281,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
     private long listener;
     public Store? Current => Volatile.Read(ref store);
     public bool CacheReady => Current is { } store && store.Ready;
+    public OkusMealSnapshot? Snapshot() => Current?.Snapshot();
 
     public Store Start(ItemStack[] stacks)
     {
@@ -324,4 +348,31 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
     public string Stats() => Current is { } current
         ? $"meal tables {current.Count:N0} prepared, {current.Built:N0} builds ({current.BuildMs:F1} ms)"
         : "meal tables off";
+}
+
+internal sealed class OkusMealSnapshot
+{
+    [ThreadStatic] private static OkusMealSnapshot? current;
+
+    private readonly Dictionary<CookingRecipe, Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>> tables;
+
+    public OkusMealSnapshot(Dictionary<CookingRecipe, Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>> tables) =>
+        this.tables = tables;
+
+    public static OkusMealSnapshot? Current => current;
+
+    public Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? TryGet(CookingRecipe recipe) =>
+        tables.TryGetValue(recipe, out var table) ? table : null;
+
+    public static IDisposable Use(OkusMealSnapshot snapshot)
+    {
+        var previous = current;
+        current = snapshot;
+        return new Scope(previous);
+    }
+
+    private sealed class Scope(OkusMealSnapshot? previous) : IDisposable
+    {
+        public void Dispose() => current = previous;
+    }
 }

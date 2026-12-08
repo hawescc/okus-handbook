@@ -998,6 +998,17 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private static void MealCachePrefix(CookingRecipe __instance, ItemStack[] allstacks,
         ref Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? cachedValidStacksByIngredient)
     {
+        if (OkusMealSnapshot.Current is { } snapshot)
+        {
+            if (!MealCacheAllowed)
+                throw new InvalidOperationException("meal cache became incompatible during a worker section");
+            if (snapshot.TryGet(__instance) is { } known)
+            {
+                cachedValidStacksByIngredient = known;
+                return;
+            }
+            throw new InvalidOperationException("meal cache coverage was lost during a worker section");
+        }
         if (!MealCacheAllowed)
         {
             Owner?.Meals.Disable();

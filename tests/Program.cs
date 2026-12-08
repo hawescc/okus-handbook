@@ -106,6 +106,7 @@ static class Program
             VerifyDetailIndexValidation(mod);
             VerifyMealWorkerSafety(mod);
             VerifyMealCoverageGate(mod);
+            VerifyMealSnapshotIsolation(mod);
             VerifyMealCache(mod);
             VerifyCulling(mod);
             VerifyMealPageCap(mod);
@@ -383,6 +384,39 @@ static class Program
             throw new Exception("meal cache became ready without a table");
         if (Async(stacks)) throw new Exception("generator miss did not force client-thread sections");
         Console.WriteLine("PASS meal generator misses keep sections on the client thread");
+    }
+
+    static void VerifyMealSnapshotIsolation(Assembly mod)
+    {
+        var snapshotType = mod.GetType("OkusHandbook.OkusMealSnapshot", true)!;
+        var detailType = mod.GetType("OkusHandbook.OkusDetail", true)!;
+        var recipe = new CookingRecipe();
+        var ingredient = new CookingRecipeIngredient { Code = "meal-snapshot", ValidStacks = [] };
+        var table = new Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>> { [ingredient] = new() };
+        var tables = new Dictionary<CookingRecipe, Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>>(
+            ReferenceEqualityComparer.Instance) { [recipe] = table };
+        var snapshot = Activator.CreateInstance(snapshotType, [tables])!;
+        var use = (IDisposable)snapshotType.GetMethod("Use", BindingFlags.Static | BindingFlags.Public)!
+            .Invoke(null, [snapshot])!;
+        var prefix = detailType.GetMethod("MealCachePrefix", BindingFlags.Static | BindingFlags.NonPublic)!;
+        try
+        {
+            object?[] args = [recipe, Array.Empty<ItemStack>(), null];
+            prefix.Invoke(null, args);
+            if (!ReferenceEquals(args[2], table))
+                throw new Exception("worker meal prefix ignored the immutable snapshot");
+            object?[] missing = [new CookingRecipe(), Array.Empty<ItemStack>(), null];
+            try
+            {
+                prefix.Invoke(null, missing);
+                throw new Exception("missing snapshot table was allowed through");
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException)
+            {
+            }
+            Console.WriteLine("PASS meal snapshots isolate worker sections from live cache changes");
+        }
+        finally { use.Dispose(); }
     }
 
     static void VerifyMealCache(Assembly mod)

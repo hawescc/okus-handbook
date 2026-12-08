@@ -106,13 +106,14 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     }
 
     private sealed class PendingMeal(GuiHandbookMealRecipePage page, GuiDialogHandbook dialog,
-        ICoreClientAPI api, ItemStack[] stacks, ActionConsumable<string> open)
+        ICoreClientAPI api, ItemStack[] stacks, ActionConsumable<string> open, OkusMealSnapshot snapshot)
     {
         public readonly GuiHandbookMealRecipePage Page = page;
         public readonly GuiDialogHandbook Dialog = dialog;
         public readonly ICoreClientAPI Api = api;
         public readonly ItemStack[] Stacks = stacks;
         public readonly ActionConsumable<string> Open = open;
+        public readonly OkusMealSnapshot Snapshot = snapshot;
         public Task<RichTextComponentBase[]>? Work;
         public RichTextComponentBase[]? Result;
         public bool Reloaded;
@@ -124,6 +125,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             if (MealText == null) return;
             Work = OkusWork.Run(OkusLane.Interactive, _ =>
             {
+                using var meal = OkusMealSnapshot.Use(Snapshot);
                 using var own = OkusTextureDeferral.Own(Textures);
                 try { return (RichTextComponentBase[])MealText.Invoke(Page, [Api, Stacks, Open])!; }
                 catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
@@ -467,13 +469,15 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         ElementBounds textBounds, ItemStack[] allstacks, ActionConsumable<string> openDetailPageFor)
     {
         var owner = Owner;
+        var detail = OkusHandbookSystem.Current?.Detail;
         if (owner is not { enabled: true, synchronousFallback: false, composing: GuiDialogSurvivalHandbook dialog }
             || !ReferenceEquals(ActivePage(dialog), __instance) || __instance.GetType() != MealPage
-            || allstacks == null || OkusHandbookSystem.Current?.Detail is not { } detail
+            || allstacks == null || detail == null
             || detail.Meals.Current?.Stacks is not { } cached || !ReferenceEquals(cached, allstacks)
             || !detail.Meals.CacheReady
             || MealText == null || !Safe(MealText, MealIngredients, MealNutrition, MealHeading))
             return true;
+        if (detail.Meals.Snapshot() is not { } mealSnapshot) return true;
 
         if (owner.mealPending is { } pending && ReferenceEquals(pending.Page, __instance) &&
             ReferenceEquals(pending.Stacks, allstacks))
@@ -504,7 +508,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
 
         owner.Cancel();
         owner.CancelMeal();
-        owner.mealPending = new PendingMeal(__instance, dialog, detailViewGui.Api, allstacks, openDetailPageFor);
+        owner.mealPending = new PendingMeal(__instance, dialog, detailViewGui.Api, allstacks, openDetailPageFor, mealSnapshot);
         owner.mealPending.Start();
         owner.recipesStarted++;
         Vintagestory.API.Client.GuiComposerHelpers.AddRichtext(detailViewGui, Loading(detailViewGui.Api), textBounds, "richtext");
@@ -657,14 +661,21 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         ActionConsumable<string> open, ItemStack stack, float top, List<ItemStack> containers,
         List<ItemStack> fuels, List<ItemStack> molds, bool haveText)
     {
-        return OkusWork.Run(OkusLane.Interactive, _ =>
+        IngredientBulk Build()
         {
-            using var own = OkusTextureDeferral.Own(job.Textures);
             var components = new List<RichTextComponentBase>();
             var hidden = new List<RichTextComponentBase>();
             bool after = (bool)Ingredient.Invoke(job.Behavior,
                 [api, stacks, open, stack, components, top, containers, fuels, molds, haveText])!;
             return new IngredientBulk(Cap(components, api, job, hidden), hidden, after);
+        }
+        var snapshot = mod.Detail?.Meals.Snapshot();
+        if (snapshot == null) return Task.FromResult(Build());
+        return OkusWork.Run(OkusLane.Interactive, _ =>
+        {
+            using var meal = OkusMealSnapshot.Use(snapshot);
+            using var own = OkusTextureDeferral.Own(job.Textures);
+            return Build();
         }, job.Cancellation.Token);
     }
 
@@ -672,14 +683,21 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         ActionConsumable<string> open, ItemStack stack, float top, List<ItemStack> containers,
         List<ItemStack> fuels, List<ItemStack> molds, List<ItemStack> anvils, bool haveText)
     {
-        return OkusWork.Run(OkusLane.Interactive, _ =>
+        CreatedBulk Build()
         {
-            using var own = OkusTextureDeferral.Own(job.Textures);
             var components = new List<RichTextComponentBase>();
             var hidden = new List<RichTextComponentBase>();
             bool after = (bool)Created.Invoke(job.Behavior,
                 [api, stacks, open, stack, components, top, containers, fuels, molds, anvils, haveText])!;
             return new CreatedBulk(Cap(components, api, job, hidden), hidden, after);
+        }
+        var snapshot = mod.Detail?.Meals.Snapshot();
+        if (snapshot == null) return Task.FromResult(Build());
+        return OkusWork.Run(OkusLane.Interactive, _ =>
+        {
+            using var meal = OkusMealSnapshot.Use(snapshot);
+            using var own = OkusTextureDeferral.Own(job.Textures);
+            return Build();
         }, job.Cancellation.Token);
     }
 
