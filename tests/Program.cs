@@ -333,17 +333,20 @@ static class Program
         var harmony = new Harmony("okushandbook-meal-worker-test");
         try
         {
-            var resolve = AccessTools.DeclaredMethod(typeof(CookingRecipeIngredient), "Resolve",
-                [typeof(IWorldAccessor), typeof(string)]);
+            var resolve = AccessTools.DeclaredMethod(storeType, "Resolve", [typeof(CookingRecipeIngredient)]);
             harmony.Patch(resolve, prefix: new HarmonyMethod(typeof(Program).GetMethod(
                 nameof(CountMealResolve), BindingFlags.Static | BindingFlags.NonPublic)!));
             mealResolveCalls = 0;
             var result = Task.Run(() => build.Invoke(store, [recipe])).GetAwaiter().GetResult();
             if (result != null || mealResolveCalls != 0 || world.GetValue(ingredient) != null)
                 throw new Exception("meal build resolved an ingredient on a worker");
+            var step = storeType.GetMethod("ResolveStep", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            var done = (bool)step.Invoke(store, [new List<CookingRecipe> { recipe }, 1.0])!;
+            if (!done || mealResolveCalls != 1)
+                throw new Exception($"meal resolution did not run on the caller thread: done={done}, calls={mealResolveCalls}, ingredients={recipe.Ingredients?.Length}, world={world.GetValue(ingredient)}");
         }
         finally { harmony.UnpatchAll("okushandbook-meal-worker-test"); }
-        Console.WriteLine("PASS meal builds do not resolve ingredients on workers");
+        Console.WriteLine("PASS meal builds do not resolve on workers and resolution runs on the caller thread");
     }
 
     static void VerifyMealCache(Assembly mod)
