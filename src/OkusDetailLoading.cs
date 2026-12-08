@@ -71,7 +71,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     private GuiHandbookPage? scrollPage;
     private GuiDialogHandbook? scrollDialog;
     private float scrollValue;
-    private long started, completed, bypassed, recipesStarted, recipesCompleted, lastNotLoaded;
+    private long started, completed, bypassed, recipesStarted, recipesCompleted, lastNotLoaded, lastDetailNotLoaded;
     private readonly Dictionary<string, double> peakSteps = [];
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> expanded = new(StringComparer.Ordinal);
 
@@ -192,6 +192,14 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         if (lastNotLoaded != 0 && Stopwatch.GetElapsedTime(lastNotLoaded, now).TotalSeconds < 2) return;
         lastNotLoaded = now;
         mod.Api?.ShowChatMessage("Handbook is still loading; this item page is not ready yet.");
+    }
+
+    private void NotifyDetailNotLoaded()
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (lastDetailNotLoaded != 0 && Stopwatch.GetElapsedTime(lastDetailNotLoaded, now).TotalSeconds < 3) return;
+        lastDetailNotLoaded = now;
+        mod.Api?.ShowChatMessage("Handbook recipes are still loading; recipe and ingredient lists are not ready yet.");
     }
     private static bool Safe(params MethodInfo[] methods) =>
         methods.All(method => method != null && !OkusHandbookSystem.HasForeignPatches(method));
@@ -457,7 +465,11 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     {
         try
         {
-            if (mod.Detail?.WaitForIndex(request.Stacks) == true) return InlineResult.Pending;
+            if (mod.Detail?.WaitForIndex(request.Stacks) == true)
+            {
+                NotifyDetailNotLoaded();
+                return InlineResult.Pending;
+            }
             request.Candidates ??= mod.Detail?.PrepareDetail(request.Stacks, request.Target, request.Cancellation.Token)
                 ?? Task.FromResult(new OkusDetail.Prepared(request.Stacks));
             if (!request.Candidates.IsCompletedSuccessfully) return InlineResult.Pending;
@@ -646,7 +658,11 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         {
             if (request.Candidates == null)
             {
-                if (mod.Detail?.WaitForIndex(request.Stacks) == true) return;
+                if (mod.Detail?.WaitForIndex(request.Stacks) == true)
+                {
+                    NotifyDetailNotLoaded();
+                    return;
+                }
                 request.Candidates = mod.Detail?.PrepareDetail(request.Stacks, request.Target, request.Cancellation.Token) ??
                     Task.FromResult(new OkusDetail.Prepared(request.Stacks));
             }

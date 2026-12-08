@@ -162,7 +162,6 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private readonly object diskLock = new();
     private long queries, skipped, hits;
     private long workerGridMatches;
-    private long lastCapture;
     private double captureMs, maxCaptureMs;
     private static readonly AccessTools.FieldRef<List<GridRecipe>, int>? RecipeVersion =
         AccessTools.FieldRefAccess<List<GridRecipe>, int>("_version");
@@ -242,14 +241,13 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         if (rebuild) Start();
     }
 
-    private void Tick(float dt) => Capture(forceBatch: false);
+    private void Tick(float dt) => Capture();
 
-    private void Capture(bool forceBatch)
+    private void Capture()
     {
         try
         {
             var start = Stopwatch.GetTimestamp();
-            lastCapture = start;
             if (build == null)
             {
                 var stacks = Snapshot(mod.Api);
@@ -324,7 +322,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             int recipeEnd = stackCount + job.Recipes.Count;
             int ingredientEnd = recipeEnd + job.Ingredients.Count;
             int total = ingredientEnd + (job.Registry?.Count ?? 0);
-            bool batch = forceBatch || mod.Config.BatchDetailGeneration;
+            bool batch = mod.Config.BatchDetailGeneration;
             int limit = batch ? mod.Config.DetailBatchSize : total;
             int end = Math.Min(job.Position + limit, total);
             while (job.Position < end)
@@ -940,8 +938,6 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     internal bool WaitForIndex(ItemStack[] stacks)
     {
         if (Ready(stacks) != null || failed || unavailable != null || !ReferenceEquals(Snapshot(mod.Api), stacks)) return false;
-        if (listener != 0 && Stopwatch.GetElapsedTime(lastCapture).TotalMilliseconds >= 16)
-            Capture(forceBatch: true);
         return listener != 0 || build is { CalculationFailed: false } job && Volatile.Read(ref job.Index) == null;
     }
 
