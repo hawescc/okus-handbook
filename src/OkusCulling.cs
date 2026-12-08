@@ -11,6 +11,11 @@ internal sealed class OkusCulling(OkusHandbookSystem mod)
     private long culled;
 
     private readonly record struct Clip(double Top, double Bottom);
+    private struct ClipState
+    {
+        public bool Entered;
+        public Clip? Previous;
+    }
 
     public void Install()
     {
@@ -26,16 +31,19 @@ internal sealed class OkusCulling(OkusHandbookSystem mod)
             mod.Patch(type, nameof(RichTextComponentBase.RenderInteractiveElements), args, hooks, nameof(Visible));
     }
 
-    private static void EnterClip(GuiElementRichtext __instance, out Clip? __state)
+    private static void EnterClip(GuiElementRichtext __instance, out ClipState __state)
     {
-        __state = clip;
+        __state = new ClipState { Entered = true, Previous = clip };
         var inside = __instance.InsideClipBounds;
         clip = inside == null || inside.OuterHeight <= 0
             ? null
             : new Clip(inside.renderY, inside.renderY + inside.OuterHeight);
     }
 
-    private static void ExitClip(Clip? __state) => clip = __state;
+    private static void ExitClip(ClipState __state)
+    {
+        if (__state.Entered) clip = __state.Previous;
+    }
 
     private static bool Visible(RichTextComponentBase __instance, double renderY)
     {
