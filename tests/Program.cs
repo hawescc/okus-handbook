@@ -108,7 +108,7 @@ static class Program
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
             VerifySearchOwnership(mod);
-            VerifySnapshotAppend(mod);
+            VerifySnapshotCapture(mod);
             VerifyTextureFlushBudget(mod);
             VerifyPageStagingState(mod);
             VerifyLateDisposal(mod);
@@ -769,7 +769,7 @@ static class Program
         }
     }
 
-    static void VerifySnapshotAppend(Assembly mod)
+    static void VerifySnapshotCapture(Assembly mod)
     {
         var filterType = mod.GetType("OkusHandbook.OkusFilter", true)!;
         var filter = Activator.CreateInstance(filterType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
@@ -808,15 +808,15 @@ static class Program
         one.Text = "changed-one";
         pages.Add(Page("three", "three"));
         snapshot.Invoke(filter, [dialog, null, state]);
-        if (input.Count != 3 || TextAt(0) != "one" || TextAt(2) != "three")
-            throw new Exception("appended search snapshot recaptured existing pages");
+        if (input.Count != 3 || TextAt(0) != "changed-one" || TextAt(2) != "three")
+            throw new Exception("search snapshot kept a stale page after the list grew");
 
         pages.RemoveAt(0);
         two.Text = "changed-two";
         snapshot.Invoke(filter, [dialog, null, state]);
         if (input.Count != 2 || TextAt(0) != "changed-two" || TextAt(1) != "three")
             throw new Exception("search snapshot did not recapture after a removal");
-        Console.WriteLine("PASS search snapshots append new pages and recapture after removals");
+        Console.WriteLine("PASS search snapshots recapture changed pages and removals");
     }
 
     static void VerifyTextureFlushBudget(Assembly mod)
