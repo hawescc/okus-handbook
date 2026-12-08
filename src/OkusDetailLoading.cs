@@ -126,6 +126,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             Work = OkusWork.Run(OkusLane.Interactive, _ =>
             {
                 using var meal = OkusMealSnapshot.Use(Snapshot);
+                using var worker = OkusMealSnapshot.EnterWorker();
                 using var own = OkusTextureDeferral.Own(Textures);
                 try { return (RichTextComponentBase[])MealText.Invoke(Page, [Api, Stacks, Open])!; }
                 catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
@@ -675,6 +676,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         return OkusWork.Run(OkusLane.Interactive, _ =>
         {
             using var meal = snapshot is { } known ? OkusMealSnapshot.Use(known) : null;
+            using var worker = OkusMealSnapshot.EnterWorker();
             using var own = OkusTextureDeferral.Own(job.Textures);
             return Build();
         }, job.Cancellation.Token);
@@ -696,6 +698,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         return OkusWork.Run(OkusLane.Interactive, _ =>
         {
             using var meal = snapshot is { } known ? OkusMealSnapshot.Use(known) : null;
+            using var worker = OkusMealSnapshot.EnterWorker();
             using var own = OkusTextureDeferral.Own(job.Textures);
             return Build();
         }, job.Cancellation.Token);

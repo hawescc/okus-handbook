@@ -371,6 +371,7 @@ internal sealed class OkusMealMissException(string message) : Exception(message)
 internal sealed class OkusMealSnapshot
 {
     [ThreadStatic] private static OkusMealSnapshot? current;
+    [ThreadStatic] private static bool ownedWorker;
 
     private readonly Dictionary<CookingRecipe, Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>> tables;
 
@@ -378,9 +379,22 @@ internal sealed class OkusMealSnapshot
         this.tables = tables;
 
     public static OkusMealSnapshot? Current => current;
+    public static bool OwnedWorker => ownedWorker;
 
     public Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? TryGet(CookingRecipe recipe) =>
         tables.TryGetValue(recipe, out var table) ? table : null;
+
+    public static IDisposable EnterWorker()
+    {
+        bool previous = ownedWorker;
+        ownedWorker = true;
+        return new WorkerScope(previous);
+    }
+
+    private sealed class WorkerScope(bool previous) : IDisposable
+    {
+        public void Dispose() => ownedWorker = previous;
+    }
 
     public static IDisposable Use(OkusMealSnapshot snapshot)
     {

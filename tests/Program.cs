@@ -401,6 +401,7 @@ static class Program
     static void VerifyMealWorkerMissAborts(Assembly mod)
     {
         var detailType = mod.GetType("OkusHandbook.OkusDetail", true)!;
+        var snapshotType = mod.GetType("OkusHandbook.OkusMealSnapshot", true)!;
         var meal = detailType.GetMethod("MealCachePrefix", BindingFlags.Static | BindingFlags.NonPublic)!;
         var pie = detailType.GetMethod("PieCachePrefix", BindingFlags.Static | BindingFlags.NonPublic)!;
         var systemType = typeof(OkusHandbook.OkusHandbookSystem);
@@ -409,30 +410,39 @@ static class Program
         int mainThread = RuntimeEnv.MainThreadId;
         RuntimeEnv.MainThreadId = -1;
         current.SetValue(null, new OkusHandbook.OkusHandbookSystem());
+        IDisposable? scope = null;
         try
         {
             object?[] mealArgs = [new CookingRecipe(), Array.Empty<ItemStack>(), null];
-            try
-            {
-                meal.Invoke(null, mealArgs);
-                throw new Exception("worker meal miss did not abort");
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException?.GetType().Name == "OkusMealMissException")
-            {
-            }
+            meal.Invoke(null, mealArgs);
+            if (mealArgs[2] != null) throw new Exception("foreign worker was given a missing meal table");
             object?[] pieArgs = [new CookingRecipe(), null];
+            pie.Invoke(null, pieArgs);
+            if (pieArgs[1] != null) throw new Exception("foreign worker was given a missing pie table");
+
+            scope = (IDisposable)snapshotType.GetMethod("EnterWorker", BindingFlags.Static | BindingFlags.Public)!
+                .Invoke(null, null)!;
             try
             {
-                pie.Invoke(null, pieArgs);
-                throw new Exception("worker pie miss did not abort");
+                meal.Invoke(null, [new CookingRecipe(), Array.Empty<ItemStack>(), null]);
+                throw new Exception("Okus worker meal miss did not abort");
             }
             catch (TargetInvocationException ex) when (ex.InnerException?.GetType().Name == "OkusMealMissException")
             {
             }
-            Console.WriteLine("PASS worker meal and pie misses abort to the client thread");
+            try
+            {
+                pie.Invoke(null, [new CookingRecipe(), null]);
+                throw new Exception("Okus worker pie miss did not abort");
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException?.GetType().Name == "OkusMealMissException")
+            {
+            }
+            Console.WriteLine("PASS foreign workers pass through and Okus workers abort meal and pie misses");
         }
         finally
         {
+            scope?.Dispose();
             current.SetValue(null, previous);
             RuntimeEnv.MainThreadId = mainThread;
         }
