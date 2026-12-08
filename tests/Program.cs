@@ -30,6 +30,8 @@ static class Program
     static int phaseFilterCalls;
     static bool CountPhaseFilter() { phaseFilterCalls++; return false; }
     static int textureGenerations;
+    static int mealResolveCalls;
+    static bool CountMealResolve() { mealResolveCalls++; return false; }
     static LoadedTexture FakeTexture()
     {
         Interlocked.Increment(ref textureGenerations);
@@ -102,6 +104,7 @@ static class Program
             VerifyRepeatedComposeGuard(mod);
             VerifyDetailPatches(mod);
             VerifyDetailIndexValidation(mod);
+            VerifyMealWorkerSafety(mod);
             VerifyMealCache(mod);
             VerifyCulling(mod);
             VerifyMealPageCap(mod);
@@ -296,6 +299,51 @@ static class Program
             Console.WriteLine("PASS viewport and rich-text culling hooks attach and intersect screen bounds");
         }
         finally { new Harmony("okushandbook").UnpatchAll("okushandbook"); }
+    }
+
+    static void VerifyMealWorkerSafety(Assembly mod)
+    {
+        var mealsType = mod.GetType("OkusHandbook.OkusMeals", true)!;
+        var storeType = mealsType.GetNestedType("Store", BindingFlags.NonPublic)!;
+        var store = Activator.CreateInstance(storeType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, [new OkusHandbook.OkusHandbookSystem(), Array.Empty<ItemStack>()], null)!;
+        var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var recipe = new CookingRecipe();
+        void Set(object target, Type type, string name, object value)
+        {
+            if (type.GetProperty(name, flags) is { CanWrite: true } property)
+            {
+                property.SetValue(target, value);
+                return;
+            }
+            if (type.GetField(name, flags) is { } field)
+            {
+                field.SetValue(target, value);
+                return;
+            }
+            throw new MissingMemberException(type.FullName, name);
+        }
+        Set(recipe, typeof(CookingRecipe), "Code", "meal-worker-test");
+        var ingredient = new CookingRecipeIngredient { Code = "meal-test", ValidStacks = [] };
+        Set(recipe, typeof(CookingRecipe), "Ingredients", new[] { ingredient });
+        var world = typeof(CookingRecipeIngredient).GetField("world", flags)
+            ?? throw new Exception("meal ingredient world field missing");
+        var build = storeType.GetMethod("Build", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var harmony = new Harmony("okushandbook-meal-worker-test");
+        try
+        {
+            var resolve = AccessTools.DeclaredMethod(typeof(CookingRecipeIngredient), "Resolve",
+                [typeof(IWorldAccessor), typeof(string)]);
+            harmony.Patch(resolve, prefix: new HarmonyMethod(typeof(Program).GetMethod(
+                nameof(CountMealResolve), BindingFlags.Static | BindingFlags.NonPublic)!));
+            mealResolveCalls = 0;
+            var result = Task.Run(() => build.Invoke(store, [recipe])).GetAwaiter().GetResult();
+            if (result != null || mealResolveCalls != 0 || world.GetValue(ingredient) != null)
+                throw new Exception("meal build resolved an ingredient on a worker");
+        }
+        finally { harmony.UnpatchAll("okushandbook-meal-worker-test"); }
+        Console.WriteLine("PASS meal builds do not resolve ingredients on workers");
     }
 
     static void VerifyMealCache(Assembly mod)

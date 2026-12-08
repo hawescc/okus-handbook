@@ -21,6 +21,9 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         private Dictionary<string, List<ItemStack>>? index;
         private readonly object indexLock = new();
         private int disabled;
+        private List<CookingRecipe>? resolveRecipes;
+        private int resolvePosition;
+        private volatile bool resolved;
 
         public ItemStack[] Stacks { get; } = stacks;
         public int Count => maps.Count;
@@ -41,6 +44,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                 Disable();
                 return;
             }
+            if (!resolved || Volatile.Read(ref disabled) != 0 || !ReferenceEquals(mod.Detail?.Meals.Current, this)) return;
             var unique = new HashSet<CookingRecipe>(ReferenceEqualityComparer.Instance);
             foreach (var recipe in recipes) if (recipe != null) unique.Add(recipe);
             foreach (var recipe in unique)
@@ -48,6 +52,38 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                 token.ThrowIfCancellationRequested();
                 Get(recipe);
             }
+        }
+
+        public bool ResolveStep(List<CookingRecipe> recipes, double budgetMs)
+        {
+            if (!OkusDetail.MealCacheAllowed)
+            {
+                Disable();
+                return true;
+            }
+            if (Volatile.Read(ref disabled) != 0)
+            {
+                resolved = true;
+                return true;
+            }
+            if (!ReferenceEquals(resolveRecipes, recipes))
+            {
+                resolveRecipes = recipes;
+                resolvePosition = 0;
+                resolved = false;
+            }
+            if (resolved) return true;
+
+            long start = Stopwatch.GetTimestamp();
+            while (resolvePosition < recipes.Count)
+            {
+                if (recipes[resolvePosition++]?.Ingredients is { } ingredients)
+                    foreach (var ingredient in ingredients)
+                        if (ingredient != null && ingredient.world == null) Resolve(ingredient);
+                if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= budgetMs) return false;
+            }
+            resolved = true;
+            return true;
         }
 
         public void Disable()
@@ -93,7 +129,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
 
         private Dictionary<CookingRecipeIngredient, HashSet<ItemStack?>>? Build(CookingRecipe recipe)
         {
-            if (!OkusDetail.MealCacheAllowed) return null;
+            if (!OkusDetail.MealCacheAllowed || Volatile.Read(ref disabled) != 0) return null;
             long start = Stopwatch.GetTimestamp();
             try
             {
@@ -104,8 +140,7 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
                 void Row(int index)
                 {
                     var ingredient = ingredients[index];
-                    if (ingredient?.ValidStacks == null) return;
-                    Resolve(ingredient);
+                    if (ingredient?.ValidStacks == null || ingredient.world == null) return;
                     var valid = new HashSet<ItemStack?>();
                     var candidates = new HashSet<ItemStack>(ReferenceEqualityComparer.Instance);
                     foreach (var entry in ingredient.ValidStacks)
@@ -194,28 +229,70 @@ internal sealed class OkusMeals(OkusHandbookSystem mod)
         typeof(CookingRecipeIngredient), "Resolve", [typeof(IWorldAccessor), typeof(string)]);
 
     private Store? store;
+    private long listener;
     public Store? Current => Volatile.Read(ref store);
 
     public Store Start(ItemStack[] stacks)
     {
+        StopResolution();
         var value = new Store(mod, stacks);
         Volatile.Write(ref store, value);
         if (mod.Api != null && mod.Config.MealRecipeCache && OkusDetail.MealCacheAllowed)
+        {
+            try { listener = mod.Api.Event.RegisterGameTickListener(_ => ResolveTick(value), 1); }
+            catch (Exception ex) { mod.Debug("meal resolution scheduling skipped: " + ex.Message); }
+        }
+        return value;
+    }
+
+    private void ResolveTick(Store store)
+    {
+        if (!ReferenceEquals(Current, store) || !mod.OnMainThread)
+        {
+            StopResolution();
+            return;
+        }
+        var recipes = mod.Api.GetCookingRecipes();
+        if (!store.ResolveStep(recipes, 1.0)) return;
+        StopResolution();
+        if (mod.Config.MealRecipeCache && OkusDetail.MealCacheAllowed)
             _ = OkusWork.Run(OkusLane.Background, ct =>
             {
-                try { value.Prepare(mod.Api.GetCookingRecipes(), ct); }
+                try { store.Prepare(recipes, ct); }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { mod.Debug($"meal prewarm skipped: {ex.Message}"); }
             });
-        return value;
+    }
+
+    private void StopResolution()
+    {
+        long id = listener;
+        listener = 0;
+        if (id == 0) return;
+        if (mod.OnMainThread) UnregisterResolution(id);
+        else
+        {
+            try { mod.Api.Event.EnqueueMainThreadTask(() => UnregisterResolution(id), "okushandbook-meal-resolve"); }
+            catch { }
+        }
+    }
+
+    private void UnregisterResolution(long id)
+    {
+        try { mod.Api.Event.UnregisterGameTickListener(id); } catch { }
     }
 
     public void Reset()
     {
+        StopResolution();
         Current?.Disable();
         Volatile.Write(ref store, null);
     }
-    public void Disable() => Current?.Disable();
+    public void Disable()
+    {
+        StopResolution();
+        Current?.Disable();
+    }
 
     public string Stats() => Current is { } current
         ? $"meal tables {current.Count:N0} prepared, {current.Built:N0} builds ({current.BuildMs:F1} ms)"
