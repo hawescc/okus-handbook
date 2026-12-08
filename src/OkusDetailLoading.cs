@@ -705,12 +705,15 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
     }
 
     private List<RichTextComponentBase> Cap(List<RichTextComponentBase> components, ICoreClientAPI api, Pending job,
+        List<RichTextComponentBase> hidden) =>
+        CapCore(components, api, job.Dialog, job.Page, mod.Config.DetailSectionLimit, expanded, hidden);
+
+    internal static List<RichTextComponentBase> CapCore(List<RichTextComponentBase> components, ICoreClientAPI api,
+        GuiDialogHandbook dialog, GuiHandbookPage page, int baseLimit,
+        System.Collections.Concurrent.ConcurrentDictionary<string, int> expanded,
         List<RichTextComponentBase> hidden)
     {
-        int baseLimit = mod.Config.DetailSectionLimit;
         if (baseLimit <= 0) return components;
-        var dialog = job.Dialog;
-        var page = job.Page;
         string code = page.PageCode ?? "";
         int limit = baseLimit;
         if (expanded.TryGetValue(code, out int extra))
@@ -722,6 +725,21 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         components.Add(new LinkTextComponent(api, $"+{hiddenCount} more entries (click to expand)\n", CairoFont.WhiteSmallText(),
             _ => Expand(dialog, page)));
         return components;
+    }
+
+    private IEnumerable<string> AppendCapped(Pending job, List<RichTextComponentBase> section, string step)
+    {
+        var hidden = new List<RichTextComponentBase>();
+        try
+        {
+            job.Components.AddRange(Cap(section, job.Api, job, hidden));
+            while (DisposeBatch(hidden, DisposeBatchSize)) yield return step;
+        }
+        finally
+        {
+            if (hidden.Count > 0)
+                foreach (var component in hidden) component.Dispose();
+        }
     }
 
     private static void Expand(GuiDialogHandbook dialog, GuiHandbookPage page)
@@ -805,7 +823,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
         else
         {
-            haveText = Test(Ingredient, api, stacks, open, stack, components, top, containers, fuels, molds, haveText);
+            var section = new List<RichTextComponentBase>();
+            haveText = Test(Ingredient, api, stacks, open, stack, section, top, containers, fuels, molds, haveText);
+            foreach (var step in AppendCapped(job, section, "dispose ingredient extras")) yield return step;
         }
         yield return "ingredient recipes";
 
@@ -823,7 +843,9 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
         else
         {
-            Test(Created, api, stacks, open, stack, components, top, containers, fuels, molds, anvils, haveText);
+            var section = new List<RichTextComponentBase>();
+            Test(Created, api, stacks, open, stack, section, top, containers, fuels, molds, anvils, haveText);
+            foreach (var step in AppendCapped(job, section, "dispose creation extras")) yield return step;
         }
         yield return "creation recipes";
         Extra.Invoke(job.Behavior, [api, stack, components, top]);

@@ -111,6 +111,7 @@ static class Program
             VerifyMealCache(mod);
             VerifyCulling(mod);
             VerifyMealPageCap(mod);
+            VerifyDetailSectionCap(mod);
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
             VerifySearchOwnership(mod);
@@ -265,6 +266,50 @@ static class Program
             new Harmony("okushandbook").UnpatchAll("okushandbook");
             systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(null, null);
         }
+    }
+
+    static void VerifyDetailSectionCap(Assembly mod)
+    {
+        string? previousLocale = Lang.CurrentLocale;
+        var setLocale = typeof(Lang).GetProperty("CurrentLocale", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!
+            .GetSetMethod(true)!;
+        bool addedLocale = !Lang.AvailableLanguages.ContainsKey("en");
+        if (addedLocale)
+            Lang.AvailableLanguages["en"] =
+                (ITranslationService)RuntimeHelpers.GetUninitializedObject(typeof(TranslationService));
+        setLocale.Invoke(null, ["en"]);
+        try
+        {
+            var type = mod.GetType("OkusHandbook.OkusDetailLoading", true)!;
+            var cap = type.GetMethod("CapCore", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+            var page = (GuiHandbookPage)RuntimeHelpers.GetUninitializedObject(typeof(GuiHandbookTextPage));
+            typeof(GuiHandbookTextPage).GetField("pageCode", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .SetValue(page, "board");
+            var expanded = new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+            var components = new List<RichTextComponentBase>();
+            for (int i = 0; i < 5; i++)
+                components.Add((RichTextComponentBase)RuntimeHelpers.GetUninitializedObject(typeof(ItemstackTextComponent)));
+            var hidden = new List<RichTextComponentBase>();
+            var visible = (List<RichTextComponentBase>)cap.Invoke(null,
+                [components, null!, null!, page, 3, expanded, hidden])!;
+            if (visible.Count != 4 || hidden.Count != 2)
+                throw new Exception($"detail cap kept {visible.Count} visible and {hidden.Count} hidden components");
+            expanded["board"] = 1;
+            var second = new List<RichTextComponentBase>();
+            for (int i = 0; i < 5; i++)
+                second.Add((RichTextComponentBase)RuntimeHelpers.GetUninitializedObject(typeof(ItemstackTextComponent)));
+            var secondHidden = new List<RichTextComponentBase>();
+            var expandedVisible = (List<RichTextComponentBase>)cap.Invoke(null,
+                [second, null!, null!, page, 3, expanded, secondHidden])!;
+            if (expandedVisible.Count != 5 || secondHidden.Count != 0)
+                throw new Exception("detail cap expansion did not raise the display limit");
+        }
+        finally
+        {
+            setLocale.Invoke(null, [previousLocale]);
+            if (addedLocale) Lang.AvailableLanguages.Remove("en");
+        }
+        Console.WriteLine("PASS board ingredient sections share the display cap and expansion limit");
     }
 
     static void VerifyCulling(Assembly mod)
