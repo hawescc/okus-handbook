@@ -162,6 +162,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     private readonly object diskLock = new();
     private long queries, skipped, hits;
     private long workerGridMatches;
+    private long lastPump;
     private double captureMs, maxCaptureMs;
     private static readonly AccessTools.FieldRef<List<GridRecipe>, int>? RecipeVersion =
         AccessTools.FieldRefAccess<List<GridRecipe>, int>("_version");
@@ -226,6 +227,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
     public void Reset(bool rebuild = false, bool clearDisk = false)
     {
         Stop();
+        lastPump = 0;
         if (build != null) Volatile.Write(ref build.Active, false);
         build = null;
         Meals.Reset();
@@ -243,7 +245,17 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
 
     private void Tick(float dt) => Capture();
 
-    private void Capture()
+    internal void PumpIndex(ItemStack[] stacks)
+    {
+        if (failed || unavailable != null || listener == 0) return;
+        if (!ReferenceEquals(Snapshot(mod.Api), stacks)) return;
+        long now = Stopwatch.GetTimestamp();
+        if (lastPump != 0 && Stopwatch.GetElapsedTime(lastPump, now).TotalMilliseconds < 16) return;
+        lastPump = now;
+        Capture(forceBatch: true);
+    }
+
+    private void Capture(bool forceBatch = false)
     {
         try
         {
@@ -322,7 +334,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             int recipeEnd = stackCount + job.Recipes.Count;
             int ingredientEnd = recipeEnd + job.Ingredients.Count;
             int total = ingredientEnd + (job.Registry?.Count ?? 0);
-            bool batch = mod.Config.BatchDetailGeneration;
+            bool batch = forceBatch || mod.Config.BatchDetailGeneration;
             int limit = batch ? mod.Config.DetailBatchSize : total;
             int end = Math.Min(job.Position + limit, total);
             while (job.Position < end)

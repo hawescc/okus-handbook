@@ -660,6 +660,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
             {
                 if (mod.Detail?.WaitForIndex(request.Stacks) == true)
                 {
+                    mod.Detail.PumpIndex(request.Stacks);
                     NotifyDetailNotLoaded();
                     return;
                 }
