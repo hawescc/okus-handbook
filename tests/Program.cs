@@ -27,6 +27,12 @@ static class Program
 
     static void Dummy() { }
     static bool DummyPrefix() => true;
+    static bool SkipPrefix() => false;
+    class NullProxy : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod?.ReturnType.IsValueType == true ? Activator.CreateInstance(targetMethod.ReturnType) : null;
+    }
     static int phaseFilterCalls;
     static bool CountPhaseFilter() { phaseFilterCalls++; return false; }
     static int textureGenerations;
@@ -112,6 +118,7 @@ static class Program
             VerifyCulling(mod);
             VerifyMealPageCap(mod);
             VerifyDetailSectionCap(mod);
+            VerifyDetailSyncRetry(mod);
             VerifyWorkerRecipeResolution(mod);
             VerifyRecipeRegistry(mod);
             VerifySearchOwnership(mod);
@@ -312,6 +319,58 @@ static class Program
         Console.WriteLine("PASS board ingredient sections share the display cap and expansion limit");
     }
 
+    static void VerifyDetailSyncRetry(Assembly mod)
+    {
+        var systemType = typeof(OkusHandbook.OkusHandbookSystem);
+        var current = systemType.GetProperty("Current", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        object? previous = current.GetValue(null);
+        int mainThread = RuntimeEnv.MainThreadId;
+        RuntimeEnv.MainThreadId = Environment.CurrentManagedThreadId;
+        var harmony = new Harmony("okushandbook-sync-retry-test");
+        try
+        {
+            var system = new OkusHandbook.OkusHandbookSystem();
+            current.SetValue(null, system);
+            Type loadingType = mod.GetType("OkusHandbook.OkusDetailLoading", true)!;
+            object loading = Activator.CreateInstance(loadingType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, new object[] { system }, null)!;
+            systemType.GetProperty("DetailLoading", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .SetValue(system, loading);
+
+            var reload = AccessTools.DeclaredMethod(typeof(GuiDialogHandbook), "ReloadPage", Type.EmptyTypes);
+            harmony.Patch(reload, prefix: new HarmonyMethod(typeof(Program).GetMethod(
+                nameof(SkipPrefix), BindingFlags.Static | BindingFlags.NonPublic)!));
+
+            Type pendingType = loadingType.GetNestedType("Pending", BindingFlags.NonPublic)!;
+            var dialog = (GuiDialogHandbook)RuntimeHelpers.GetUninitializedObject(typeof(GuiDialogHandbook));
+            var slot = (ItemSlot)RuntimeHelpers.GetUninitializedObject(typeof(DummySlot));
+            var api = DispatchProxy.Create<ICoreClientAPI, NullProxy>();
+            object pending = Activator.CreateInstance(pendingType,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+                [dialog, null, slot, null, api, Array.Empty<ItemStack>(), null], null)!;
+
+            var retry = loadingType.GetMethod("RetrySync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            if (!(bool)retry.Invoke(loading, [pending])!)
+                throw new Exception("worker detail failure did not retry synchronously");
+            if (!(bool)pendingType.GetField("ForceSync", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                    .GetValue(pending)!)
+                throw new Exception("synchronous retry did not force sync section generation");
+            if (!ReferenceEquals(loadingType.GetField("pending", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                    .GetValue(loading), pending))
+                throw new Exception("synchronous retry lost the pending detail request");
+            if ((bool)loadingType.GetField("synchronousFallback", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(loading)!)
+                throw new Exception("synchronous retry enabled the uncapped vanilla fallback");
+            Console.WriteLine("PASS worker detail failure retries synchronously without vanilla fallback");
+        }
+        finally
+        {
+            harmony.UnpatchAll("okushandbook-sync-retry-test");
+            current.SetValue(null, previous);
+            RuntimeEnv.MainThreadId = mainThread;
+        }
+    }
+
     static void VerifyCulling(Assembly mod)
     {
         var type = mod.GetType("OkusHandbook.OkusCulling", true)!;
@@ -420,8 +479,10 @@ static class Program
 
         var gate = mod.GetType("OkusHandbook.OkusDetailLoading", true)!
             .GetMethod("AsyncSections", BindingFlags.Static | BindingFlags.NonPublic)!;
-        bool Async(ItemStack[] value) => (bool)gate.Invoke(null, [system, value])!;
+        bool Async(ItemStack[] value) => (bool)gate.Invoke(null, [system, value, false])!;
+        bool AsyncForced(ItemStack[] value) => (bool)gate.Invoke(null, [system, value, true])!;
         if (!Async(stacks)) throw new Exception("installed meal hooks did not permit worker sections");
+        if (AsyncForced(stacks)) throw new Exception("forced synchronous retry still permitted worker sections");
         if (!Async(new ItemStack[1])) throw new Exception("worker routing was wrongly tied to cache readiness");
         var hooksField = detailType.GetField("MealHooksInstalled", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
         hooksField.SetValue(null, false);

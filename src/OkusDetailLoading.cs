@@ -101,7 +101,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         public Task<CreatedBulk>? CreatedWork;
         public bool IngredientConsumed;
         public bool CreatedConsumed;
-        public readonly CancellationTokenSource Cancellation = new();
+        public bool ForceSync;
+        public CancellationTokenSource Cancellation = new();
         public readonly OkusTextureDeferral.Owner Textures = new();
     }
 
@@ -642,6 +643,12 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         }
         catch (Exception ex)
         {
+            if (pending == request && !request.ForceSync && RetrySync(request))
+            {
+                if (ex is OkusMealMissException) mod.Debug("detail section retrying synchronously: " + ex.Message);
+                else mod.Warn("incremental detail loading failed; retrying synchronously", ex);
+                return;
+            }
             Cancel();
             if (ex is OkusMealMissException) mod.Debug("detail section aborted to the client thread: " + ex.Message);
             else mod.Api.Logger.Error("[Okus Handbook] incremental detail loading failed; using vanilla: " + ex);
@@ -751,8 +758,8 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         dialog.ReloadPage();
     }
 
-    private static bool AsyncSections(OkusHandbookSystem mod, ItemStack[] stacks) =>
-        mod.Config.AsyncDetailSections && OkusDetail.MealWorkersAllowed && mod.Detail is { };
+    private static bool AsyncSections(OkusHandbookSystem mod, ItemStack[] stacks, bool forceSync) =>
+        !forceSync && mod.Config.AsyncDetailSections && OkusDetail.MealWorkersAllowed && mod.Detail is { };
 
     private IEnumerable<string> Generate(Pending job, ItemStack[] candidates)
     {
@@ -760,7 +767,7 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         var stack = job.Target;
         var components = job.Components;
         var stacks = job.Stacks;
-        bool asyncSections = AsyncSections(mod, stacks);
+        bool asyncSections = AsyncSections(mod, stacks, job.ForceSync);
         var open = job.Open;
         var containers = job.Containers;
         var fuels = job.Fuels;
@@ -859,6 +866,34 @@ internal sealed class OkusDetailLoading(OkusHandbookSystem mod)
         yield return "custom content";
 
         bool Test(MethodInfo method, params object?[] values) => (bool)method.Invoke(job.Behavior, values)!;
+    }
+
+    private bool RetrySync(Pending request)
+    {
+        try
+        {
+            request.Cancellation.Cancel();
+            request.Cancellation = new();
+            request.Steps?.Dispose();
+            request.Steps = null;
+            DisposeLateBulk(request);
+            request.IngredientWork = null;
+            request.CreatedWork = null;
+            request.IngredientConsumed = request.CreatedConsumed = false;
+            OkusTextureDeferral.Discard(request.Textures);
+            foreach (var component in request.Components) component.Dispose();
+            request.Components.Clear();
+            request.Result = null;
+            request.ForceSync = true;
+            pending = request;
+            request.Dialog.ReloadPage();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            mod.Debug("detail sync retry setup failed: " + ex.Message);
+            return false;
+        }
     }
 
     public void Cancel()
