@@ -6,6 +6,10 @@ Client-side handbook performance mod for Vintage Story **1.22.7**.
 
 Okus moves expensive handbook work off the client thread, publishes pages while the handbook loads, and keeps vanilla matching and final rendering in place.
 
+## Changes in 1.1.3
+
+- Persisted the detail index in multiplayer instead of single player only
+
 ## Changes in 1.1.2
 
 - Kept recipe-heavy pages loading in the background when meal or pie caching is unavailable
@@ -91,12 +95,12 @@ Path: `<game data>/ModConfig/okushandbook.json`
 | `DetailFrameBudgetMs` | `4` | Main-thread budget per detail step frame. Clamped to 1–16. |
 | `InlineDetailBudgetMs` | `8` | Budget for composing an already-ready detail page without a loading frame. Clamped to 2–32. |
 | `ProgressiveFrameBudgetMs` | `2` | Frame budget for experimental progressive rich-text compose. Clamped to 1–16. |
-| `PersistentCaching` | `true` | Enables disk caches for static guide text and the single-player detail index. |
+| `PersistentCaching` | `true` | Enables disk caches for static guide text and the detail index in single player and multiplayer. |
 | `ReverseIndexing` | `true` | Builds reverse indexes for item details and recipe lookups. Enables the Okus detail optimizer. |
 | `AsyncDetailGeneration` | `true` | Builds the detail index and prepares page candidates on a worker. Enables staged detail loading. |
 | `BatchDetailGeneration` | `true` | Spreads client-thread detail capture over ticks. |
 | `DetailBatchSize` | `512` | Maximum sources captured per tick when batching is enabled. Capture yields after roughly 2 ms. Clamped to 1–8192. |
-| `CacheDetailData` | `true` | Reuses detail candidate lists in memory. With `PersistentCaching` in single player, the detail index is also persisted to disk. |
+| `CacheDetailData` | `true` | Reuses detail candidate lists in memory. With `PersistentCaching`, the detail index is also persisted to disk. |
 | `MealRecipeCache` | `true` | Builds cooking-recipe valid-stack tables on a worker and publishes them under the game's `valstacksbying-*` keys. Skips preparation when another mod owns `GenerateRandomMeal` and removes tables it published if a foreign patch appears later. |
 | `CullHandbookRendering` | `true` | Skips the per-frame render and tooltip pass for rich-text item components outside the frame. |
 | `MealIngredientDisplayLimit` | `24` | Caps ingredient variants drawn per required or optional meal ingredient. Hidden variants show a clickable `+N more variants` link. `0` keeps all. Clamped to 0–4096. Nutrition facts still use the full list. |

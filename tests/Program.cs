@@ -33,6 +33,17 @@ static class Program
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
             targetMethod?.ReturnType.IsValueType == true ? Activator.CreateInstance(targetMethod.ReturnType) : null;
     }
+    class CachePathProxy : DispatchProxy
+    {
+        public string? DataPath { get; set; }
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name == "GetOrCreateDataPath" && DataPath is { } root &&
+                args is { Length: 1 } && args[0] is string folder)
+                return Path.Combine(root, folder);
+            return targetMethod?.ReturnType.IsValueType == true ? Activator.CreateInstance(targetMethod.ReturnType) : null;
+        }
+    }
     static int phaseFilterCalls;
     static bool CountPhaseFilter() { phaseFilterCalls++; return false; }
     static int textureGenerations;
@@ -107,6 +118,7 @@ static class Program
             VerifyModuleReport(mod);
             if (Environment.GetEnvironmentVariable("OKUS_TEST_MODS") is { } modsPath)
                 VerifyInstalledKeyedPatches(mod, modsPath);
+            VerifyDetailDiskCachePolicy(mod);
             VerifyRepeatedComposeGuard(mod);
             VerifyDetailPatches(mod);
             VerifyDetailIndexValidation(mod);
@@ -734,6 +746,37 @@ static class Program
         if (valid.Invoke(null, [extra, build]) is not false)
             throw new Exception("A detail index with an extra position was accepted.");
         Console.WriteLine("PASS detail index rejects extra positions");
+    }
+
+    static void VerifyDetailDiskCachePolicy(Assembly mod)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var system = new OkusHandbook.OkusHandbookSystem();
+        var config = (OkusHandbook.OkusHandbookConfig)typeof(OkusHandbook.OkusHandbookSystem)
+            .GetProperty("Config", flags)!.GetValue(system)!;
+        string root = Path.Combine(Path.GetTempPath(), "okus-cache-policy-" + Guid.NewGuid().ToString("N"));
+        var api = DispatchProxy.Create<ICoreClientAPI, CachePathProxy>();
+        ((CachePathProxy)(object)api).DataPath = root;
+        typeof(OkusHandbook.OkusHandbookSystem).GetProperty("Api", flags)!.SetValue(system, api);
+        if (api.IsSinglePlayer) throw new Exception("The cache policy test proxy must represent a multiplayer client.");
+
+        var detailType = mod.GetType("OkusHandbook.OkusDetail", true)!;
+        var detail = Activator.CreateInstance(detailType, [system])!;
+        var path = detailType.GetMethod("DetailIndexPath", flags)!;
+
+        config.CacheDetailData = false;
+        config.PersistentCaching = true;
+        if (path.Invoke(detail, null) != null) throw new Exception("CacheDetailData=false still resolved a detail index path.");
+        config.CacheDetailData = true;
+        config.PersistentCaching = false;
+        if (path.Invoke(detail, null) != null) throw new Exception("PersistentCaching=false still resolved a detail index path.");
+
+        config.PersistentCaching = true;
+        string expected = Path.GetFullPath(Path.Combine(root, "ModData", "OkusHandbook", "detail-index.json"));
+        string? actual = (string?)path.Invoke(detail, null);
+        if (actual == null || Path.GetFullPath(actual) != expected)
+            throw new Exception($"Multiplayer detail index path was '{actual}', expected '{expected}'.");
+        Console.WriteLine("PASS detail disk cache works in multiplayer and honors both cache flags");
     }
 
     static void VerifyDetailPatches(Assembly mod)

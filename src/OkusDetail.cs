@@ -316,11 +316,6 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
                         build.VoxelInputsByOutput[key] = inputs = [];
                     inputs.Add(IngredientKey(build, recipe.Ingredient));
                 }
-                if (mod.Config.CacheDetailData && mod.Config.PersistentCaching && mod.Api.IsSinglePlayer)
-                {
-                    try { cachePath ??= Path.Combine(OkusCorpus.CacheDirectory(mod.Api), "detail-index.json"); }
-                    catch (Exception ex) { mod.Debug($"detail disk cache unavailable: {ex.Message}"); }
-                }
             }
 
             var job = build;
@@ -358,7 +353,7 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
             if (job.Position != total) return;
 
             Stop();
-            string? path = mod.Config.CacheDetailData && mod.Config.PersistentCaching && mod.Api.IsSinglePlayer ? cachePath : null;
+            string? path = DetailIndexPath();
             if (mod.Config.AsyncDetailGeneration) _ = OkusWork.Run(OkusLane.Background, ct => Calculate(job, path, ct), CancellationToken.None);
             else Calculate(job, path, CancellationToken.None);
         }
@@ -366,6 +361,14 @@ internal sealed class OkusDetail(OkusHandbookSystem mod)
         {
             Disable(ex);
         }
+    }
+
+    private string? DetailIndexPath()
+    {
+        if (!mod.Config.CacheDetailData || !mod.Config.PersistentCaching) return null;
+        if (cachePath != null) return cachePath;
+        try { return cachePath = Path.Combine(OkusCorpus.CacheDirectory(mod.Api), "detail-index.json"); }
+        catch (Exception ex) { mod.Debug($"detail disk cache unavailable: {ex.Message}"); return null; }
     }
 
     private void Disable(Exception ex)
